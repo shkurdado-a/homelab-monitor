@@ -290,3 +290,29 @@ Why things are the way they are. One section per piece of work, newest last.
 - **Polling every 30 seconds, paused while the tab is hidden.** The agent
   reports at the same interval; a WebSocket would add a moving part for no
   fresher data.
+
+## CI and deployment
+
+- **Tests in CI run against the same engines as production**: PostgreSQL,
+  Redis and ClickHouse as service containers. SQLite would not even create
+  the schema.
+- **Each architecture is built on a runner of that architecture.** The arm64
+  image is built on `ubuntu-24.04-arm`, not under QEMU, where compiling PHP
+  extensions takes several times longer. Each build pushes by digest; a
+  final job joins the two digests into one multi-arch tag.
+- **Images are published only from `main` and only after every check is
+  green.** Pull requests build and test, they never push.
+- **A deployment pins a commit tag, not `latest`.** What runs is written in
+  one line of `.env`; a rollback is that line changed back.
+- **Migrations are a one-shot service every other container depends on.**
+  New code never starts against an old schema, and a failed migration stops
+  the rollout instead of producing a half-working stack.
+- **One production image serves the dashboard and proxies the API.** There
+  is a single published port and no separate reverse proxy to configure.
+- **Deployment is a script run on the server, not a push from CI.** The
+  server sits in a private network; giving a public CI runner a way in would
+  be the largest attack surface of the whole project.
+- **ClickHouse is limited twice**: its own memory ceiling, so it degrades
+  gracefully, and a container limit, so a mistake in the first cannot take
+  the machine down. Its system log tables are removed: on a small disk they
+  outgrow the data they describe.

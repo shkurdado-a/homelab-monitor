@@ -11,7 +11,7 @@ API.
 | `/proc`, `/sys` | CPU %, memory %, load average, uptime, CPU temperature (when the board has a thermal zone) |
 | Mounted filesystems | Used % per real disk; one entry per block device, read-only and memory-backed filesystems are skipped |
 | apt | Number of pending upgrades (`apt-get --simulate upgrade`, no root, refreshed every 15 minutes) and the `reboot-required` flag |
-| Docker socket | Every container: name, compose project and service, image and its registry digest, status, restart count, start and finish time, CPU % and memory |
+| Docker socket | Every container: name, compose project and service, image and its registry digest, status, restart count, exit code, start and finish time, CPU % and memory |
 
 The report format is defined in [`internal/report`](internal/report/report.go).
 
