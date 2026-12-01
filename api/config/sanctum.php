@@ -40,6 +40,13 @@ return [
     'guard' => ['web'],
 
     /*
+    | The CSRF cookie route becomes /api/v1/csrf-cookie, so the reverse proxy
+    | needs only one rule: everything under /api goes to Laravel.
+    */
+
+    'prefix' => 'api/v1',
+
+    /*
     |--------------------------------------------------------------------------
     | Expiration Minutes
     |--------------------------------------------------------------------------

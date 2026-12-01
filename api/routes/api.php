@@ -2,9 +2,11 @@
 
 use App\Http\Controllers\Api\V1\AlertController;
 use App\Http\Controllers\Api\V1\AlertRuleController;
+use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\HostController;
 use App\Http\Controllers\Api\V1\HostMetricsController;
 use App\Http\Controllers\Api\V1\IngestController;
+use App\Http\Controllers\Api\V1\SummaryController;
 use App\Http\Middleware\AuthenticateHost;
 use Illuminate\Support\Facades\Route;
 
@@ -18,10 +20,20 @@ Route::prefix('v1')->group(function () {
     Route::post('/ingest', IngestController::class)
         ->middleware([AuthenticateHost::class, 'throttle:ingest']);
 
-    Route::get('/hosts', [HostController::class, 'index']);
-    Route::get('/hosts/{host}', [HostController::class, 'show']);
-    Route::get('/hosts/{host}/metrics', HostMetricsController::class);
+    // The dashboard. GET /api/v1/csrf-cookie is registered by Sanctum.
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 
-    Route::get('/alerts', [AlertController::class, 'index']);
-    Route::apiResource('alert-rules', AlertRuleController::class)->except('show');
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/me', [AuthController::class, 'me']);
+        Route::post('/logout', [AuthController::class, 'logout']);
+
+        Route::get('/summary', SummaryController::class);
+
+        Route::get('/hosts', [HostController::class, 'index']);
+        Route::get('/hosts/{host}', [HostController::class, 'show']);
+        Route::get('/hosts/{host}/metrics', HostMetricsController::class);
+
+        Route::get('/alerts', [AlertController::class, 'index']);
+        Route::apiResource('alert-rules', AlertRuleController::class)->except('show');
+    });
 });

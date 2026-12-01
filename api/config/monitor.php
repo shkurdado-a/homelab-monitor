@@ -15,6 +15,16 @@ return [
     */
     'container_restart_quiet_sec' => (int) env('MONITOR_CONTAINER_RESTART_QUIET_SEC', 600),
 
+    /*
+    | The dashboard account `php artisan user:create` makes when called
+    | without arguments. `make up` does that, so a fresh stack can be logged
+    | in to. An existing account is never changed this way.
+    */
+    'admin' => [
+        'email' => env('ADMIN_EMAIL'),
+        'password' => env('ADMIN_PASSWORD'),
+    ],
+
     'ingest' => [
         /*
         | Reports per minute accepted from one host. A healthy agent sends two;

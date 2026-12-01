@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
 
+beforeEach(fn () => signIn());
+
 beforeEach(function () {
     Http::preventStrayRequests();
     $this->host = Host::factory()->create(['name' => 'pi']);

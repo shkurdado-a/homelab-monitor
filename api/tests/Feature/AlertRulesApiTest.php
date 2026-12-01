@@ -9,6 +9,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+beforeEach(fn () => signIn());
+
 it('lists built-in rules first', function () {
     AlertRule::factory()->create(['name' => 'CPU is high']);
 

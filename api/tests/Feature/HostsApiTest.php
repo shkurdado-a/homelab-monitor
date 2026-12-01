@@ -6,6 +6,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+beforeEach(fn () => signIn());
+
 it('lists hosts with their state and present containers', function () {
     flushTestRedis();
     $token = Host::generateToken();

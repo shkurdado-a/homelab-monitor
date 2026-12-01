@@ -2,6 +2,7 @@
 
 use App\ClickHouse\Client;
 use App\Jobs\FlushMetrics;
+use App\Models\User;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
@@ -11,6 +12,15 @@ use Tests\TestCase;
 // Feature tests boot the Laravel application; unit tests stay plain PHPUnit
 // test cases and must not need the framework.
 pest()->extend(TestCase::class)->in('Feature');
+
+/** Logs in as a dashboard user for the rest of the test. */
+function signIn(): User
+{
+    $user = User::factory()->create();
+    test()->actingAs($user);
+
+    return $user;
+}
 
 /**
  * A report as the agent sends it; nested keys can be replaced with dot notation.
@@ -67,6 +77,7 @@ function agentContainer(string $id, string $name, array $overrides = []): array
         'restarts' => 0,
         'started_at' => '2026-11-12T08:00:00Z',
         'finished_at' => null,
+        'exit_code' => null,
         ...$overrides,
     ];
 }

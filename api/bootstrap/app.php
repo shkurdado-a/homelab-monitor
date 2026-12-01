@@ -13,6 +13,11 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // The dashboard is a first-party SPA on the same origin: it logs in
+        // with a session cookie. Requests without that origin (agents, curl)
+        // stay stateless and never touch the session.
+        $middleware->statefulApi();
+
         // Laravel sorts route middleware by a priority list in which the
         // throttle comes early. The ingest limiter is keyed by host, so the
         // host must be resolved first, whatever the order on the route.

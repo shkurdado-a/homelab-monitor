@@ -6,6 +6,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+beforeEach(fn () => signIn());
+
 beforeEach(function () {
     flushTestRedis();
     resetTestClickHouse();

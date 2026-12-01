@@ -30,5 +30,10 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('ingest', fn (Request $request) => Limit::perMinute(
             config()->integer('monitor.ingest.rate_limit_per_minute')
         )->by('host:'.AuthenticateHost::host($request)->id));
+
+        // Slows down password guessing: per account and address, so a
+        // stranger cannot lock the owner out from another IP.
+        RateLimiter::for('login', fn (Request $request) => Limit::perMinute(5)
+            ->by('login:'.mb_strtolower((string) $request->input('email')).'|'.$request->ip()));
     }
 }
