@@ -25,6 +25,7 @@ help: ## Show this help
 up: .env api/vendor/autoload.php notifier/vendor/autoload.php ## Build, start and wait until every service is healthy
 	$(COMPOSE) up --detach --build --wait
 	$(COMPOSE) exec -T api php artisan migrate --force
+	$(COMPOSE) exec -T api php artisan clickhouse:migrate
 
 down: .env ## Stop the stack (data volumes are kept)
 	$(COMPOSE) --profile agent down

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\HostController;
+use App\Http\Controllers\Api\V1\HostMetricsController;
 use App\Http\Controllers\Api\V1\IngestController;
 use App\Http\Middleware\AuthenticateHost;
 use Illuminate\Support\Facades\Route;
@@ -17,4 +18,5 @@ Route::prefix('v1')->group(function () {
 
     Route::get('/hosts', [HostController::class, 'index']);
     Route::get('/hosts/{host}', [HostController::class, 'show']);
+    Route::get('/hosts/{host}/metrics', HostMetricsController::class);
 });

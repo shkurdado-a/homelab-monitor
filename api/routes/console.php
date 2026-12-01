@@ -1,11 +1,14 @@
 <?php
 
 use App\Jobs\CheckHostsDown;
+use App\Jobs\FlushMetrics;
 use Illuminate\Support\Facades\Schedule;
 
-// Runs inside the scheduler process for now; moves to the queue together
-// with the other jobs once Horizon is in place.
-Schedule::call(fn () => dispatch_sync(new CheckHostsDown))
-    ->name('check-hosts-down')
-    ->everyMinute()
-    ->withoutOverlapping();
+// The scheduler only puts jobs on the queue; Horizon workers run them. A slow
+// job therefore never delays the next tick.
+
+Schedule::job(new FlushMetrics)->everyFiveSeconds();
+
+Schedule::job(new CheckHostsDown)->everyMinute();
+
+Schedule::command('horizon:snapshot')->everyFiveMinutes();

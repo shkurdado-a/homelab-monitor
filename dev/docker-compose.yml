@@ -147,6 +147,19 @@ services:
       redis:
         condition: service_healthy
 
+  # Queue workers: metric flushes, alert evaluation, image checks.
+  horizon:
+    <<: *api
+    command: ["php", "artisan", "horizon"]
+    stop_grace_period: 60s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+
   # Publishes outbox rows to RabbitMQ. Safe to scale: rows are claimed with
   # FOR UPDATE SKIP LOCKED.
   relay:

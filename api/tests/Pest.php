@@ -1,5 +1,10 @@
 <?php
 
+use App\ClickHouse\Client;
+use App\Jobs\FlushMetrics;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Redis;
 use Tests\TestCase;
 
@@ -74,4 +79,37 @@ function flushTestRedis(): void
     }
 
     Redis::connection()->flushdb();
+}
+
+/** Creates the ClickHouse test schema once per run and empties it before each test. */
+function resetTestClickHouse(): void
+{
+    static $migrated = false;
+
+    if (config('clickhouse.database') !== 'monitor_test') {
+        throw new RuntimeException('Refusing to truncate a ClickHouse database that is not the test one.');
+    }
+
+    restoreRealHttp();
+
+    if (! $migrated) {
+        Artisan::call('clickhouse:migrate');
+        $migrated = true;
+    }
+
+    $clickhouse = app(Client::class);
+    $clickhouse->statement('TRUNCATE TABLE metrics');
+    $clickhouse->statement('TRUNCATE TABLE metrics_1m');
+}
+
+/** Undoes Http::fake() within a test. */
+function restoreRealHttp(): void
+{
+    Http::swap(new Factory);
+}
+
+/** Runs the flush job in the test process and returns the number of rows written. */
+function flushNow(): int
+{
+    return app()->call([new FlushMetrics, 'handle']);
 }

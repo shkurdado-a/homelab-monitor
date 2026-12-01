@@ -31,6 +31,8 @@
         <server name="BCRYPT_ROUNDS" value="4"/>
         <server name="BROADCAST_CONNECTION" value="null"/>
         <server name="CACHE_STORE" value="array"/>
+        <!-- Like PostgreSQL: a real ClickHouse, in a database of its own. -->
+        <server name="CLICKHOUSE_DATABASE" value="monitor_test"/>
         <server name="LOG_CHANNEL" value="null"/>
         <server name="DB_CONNECTION" value="pgsql"/>
         <server name="DB_DATABASE" value="monitor_test"/>

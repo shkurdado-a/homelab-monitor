@@ -156,3 +156,43 @@ Why things are the way they are. One section per piece of work, newest last.
   not circulate forever.
 - **Works without a bot.** With no Telegram token, notifications go to the
   log, so the pipeline can be run and tested end to end locally.
+
+## ClickHouse and batched writes
+
+- **Why ClickHouse next to PostgreSQL.** One host with twenty containers
+  produces about 130 000 samples a day. Charts need "average and maximum per
+  minute for a week", which a columnar store answers from a few compressed
+  ranges. PostgreSQL keeps what is small and transactional.
+- **`ORDER BY (host, metric, target, ts)`** mirrors the main query: one series
+  over a period. It is the hardest thing to change later, so it was decided
+  first. `target` (mount point or container) is a column, not a label,
+  because the aggregate groups by it: averaging `/` with `/boot` is noise.
+- **Raw data for 90 days, per-minute aggregates for a year**, both by TTL.
+- **`AggregatingMergeTree` stores states, not numbers.** An average of
+  averages is wrong; merged `avg` states are exact. The materialized view
+  sees one inserted block at a time, so a minute can be split over several
+  rows until a merge: every read uses `GROUP BY` with `avgMerge`/`maxMerge`.
+- **"Too many parts".** Every INSERT becomes a part on disk and parts are
+  merged in the background. Many small inserts outrun the merges. Hence the
+  buffer: agents' rows collect in a Redis list and one job writes up to
+  10 000 of them per INSERT every five seconds.
+- **Why not `async_insert`.** It batches inside ClickHouse. When ClickHouse
+  restarts there is nowhere to put the rows. A buffer in Redis keeps
+  ingestion answering while ClickHouse is down; verified by stopping the
+  container: the list grows and drains after the restart.
+- **Taking a batch is atomic and crash-safe.** A Lua script moves rows from
+  the buffer to an in-flight list in one step, so no ingest can slip between
+  the read and the trim. The in-flight list is deleted only after ClickHouse
+  accepted the insert. After a failure the same batch is retried unchanged,
+  and the table's deduplication window ignores an identical block, so a
+  retry after a lost answer does not double the data.
+- **`ShouldBeUnique` with an expiring lock.** Two flushes at once would replay
+  the same in-flight batch. The lock expires after a minute so a killed
+  worker cannot block all later flushes.
+- **One schema file, applied by `clickhouse:migrate`.** Idempotent
+  `CREATE ... IF NOT EXISTS` statements serve dev, CI and the Pi alike,
+  instead of a dev-only init script that would drift from production.
+- **Chart resolution is capped at 720 points.** The endpoint widens the bucket
+  with the range: one minute for an hour, two for a day, fifteen for a week.
+- **Tests run against a real ClickHouse** in a `monitor_test` database, for
+  the same reason they run against a real PostgreSQL.
