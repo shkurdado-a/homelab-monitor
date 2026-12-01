@@ -53,3 +53,37 @@ Why things are the way they are. One section per piece of work, newest last.
   429; drop on 422; back off fully on 401.
 - **Absent is different from empty.** `containers` is omitted when Docker is
   unreachable; `pending_updates` is null without apt.
+
+## Ingestion
+
+- **Current state in PostgreSQL, history in ClickHouse.** The host list reads
+  one row per host; charts read aggregates. A report therefore splits in two:
+  upserts into `host_states` and `containers`, and metric samples appended to
+  a Redis list on their way to ClickHouse.
+- **202 Accepted, not 200.** The state is stored when the agent gets its
+  answer, the metrics are only queued. 202 says exactly that.
+- **A report delivered twice is harmless for state**: everything is an upsert
+  inside one transaction. Metrics pushed twice would be duplicated in the raw
+  table; that is accepted, because the push happens after the commit and an
+  agent retries only when it did not get an answer.
+- **Host tokens are stored as sha256.** A 48-character random token cannot be
+  brute-forced, so a slow password hash buys nothing and would prevent the
+  indexed lookup by hash that every request needs.
+- **A host is not a user.** The token middleware puts the host into request
+  attributes and never touches the auth guard.
+- **Rate limit per host.** Keyed by host id, not IP: hosts can share an address
+  behind NAT, and one looping agent must not block the others. The limit
+  leaves room to replay a buffer after an outage; the agent honours
+  `Retry-After`.
+- **`last_seen_at` is server time, `collected_at` is agent time.** Liveness
+  must not depend on a remote clock; a chart point must sit where the sample
+  was actually taken, even if the report arrived an hour later.
+- **Removed containers are marked, not deleted**, and only when the report
+  contains a container list at all. A report without one means "Docker did
+  not answer", not "no containers".
+- **Schema changes relative to the first draft**: latest CPU, memory and disks
+  are kept in PostgreSQL so the dashboard needs no ClickHouse query for the
+  host card; `image_checks` holds only what the registry says, since the same
+  image can be at different versions on different hosts; alert rules have a
+  severity; built-in alerts are rows in `alert_rules`, so `alerts.rule_id` is
+  never NULL and the partial unique index on firing alerts actually works.

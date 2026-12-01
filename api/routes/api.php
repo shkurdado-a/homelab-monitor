@@ -1,6 +1,8 @@
 <?php
 
-use Illuminate\Http\Request;
+use App\Http\Controllers\Api\V1\HostController;
+use App\Http\Controllers\Api\V1\IngestController;
+use App\Http\Middleware\AuthenticateHost;
 use Illuminate\Support\Facades\Route;
 
 // Liveness probe: proves nginx -> php-fpm -> Laravel works. It must stay free
@@ -8,6 +10,11 @@ use Illuminate\Support\Facades\Route;
 // dependency never marks the API container itself as unhealthy.
 Route::get('/health', fn () => response()->json(['status' => 'ok']));
 
-Route::get('/user', function (Request $request) {
-    return $request->user();
-})->middleware('auth:sanctum');
+Route::prefix('v1')->group(function () {
+    // Agents. The token check runs before the rate limiter, which is keyed by host.
+    Route::post('/ingest', IngestController::class)
+        ->middleware([AuthenticateHost::class, 'throttle:ingest']);
+
+    Route::get('/hosts', [HostController::class, 'index']);
+    Route::get('/hosts/{host}', [HostController::class, 'show']);
+});

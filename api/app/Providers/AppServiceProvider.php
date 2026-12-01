@@ -2,23 +2,30 @@
 
 namespace App\Providers;
 
+use App\Http\Middleware\AuthenticateHost;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     public function register(): void
     {
         //
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
-        //
+        // Lazy loading in a list endpoint is an N+1 query; fail loudly in
+        // development and tests instead of finding out on the Raspberry Pi.
+        Model::preventLazyLoading(! $this->app->isProduction());
+
+        // Per host, not per IP: several hosts may share one address behind
+        // NAT, and one misbehaving agent must not starve the others.
+        RateLimiter::for('ingest', fn (Request $request) => Limit::perMinute(
+            config()->integer('monitor.ingest.rate_limit_per_minute')
+        )->by('host:'.AuthenticateHost::host($request)->id));
     }
 }

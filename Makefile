@@ -17,16 +17,17 @@ AGENT_VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || ech
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help up down logs test shell-api agent-test agent-build
+.PHONY: help agent-up up down logs test lint fix migrate shell-api agent-test agent-build
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-zA-Z_-]+:.*## / {printf "  make %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 up: .env api/vendor/autoload.php ## Build, start and wait until every service is healthy
 	$(COMPOSE) up --detach --build --wait
+	$(COMPOSE) exec -T api php artisan migrate --force
 
 down: .env ## Stop the stack (data volumes are kept)
-	$(COMPOSE) down
+	$(COMPOSE) --profile agent down
 
 logs: .env ## Follow logs; one service: make logs s=api
 	$(COMPOSE) logs --follow --tail=100 $(s)
@@ -34,8 +35,27 @@ logs: .env ## Follow logs; one service: make logs s=api
 test: .env ## Run API tests; pass options: make test a="--filter=Health"
 	$(COMPOSE) exec api php artisan test $(a)
 
+lint: .env ## Code style (Pint) and static analysis (Larastan) for the API
+	$(COMPOSE) exec api vendor/bin/pint --test
+	$(COMPOSE) exec api vendor/bin/phpstan analyse --memory-limit=1G --no-progress
+
+fix: .env ## Fix code style in place
+	$(COMPOSE) exec api vendor/bin/pint
+
+migrate: .env ## Apply database migrations
+	$(COMPOSE) exec api php artisan migrate --force
+
 shell-api: .env ## Open a shell in the api container
 	$(COMPOSE) exec api sh
+
+agent-up: .env ## Monitor this machine: register it as host "dev" (once) and start the agent
+	@grep -q '^AGENT_TOKEN=' .env || echo 'AGENT_TOKEN=' >> .env
+	@grep -q '^AGENT_TOKEN=.' .env || { \
+		token=$$($(COMPOSE) exec -T api php artisan host:create dev --token-only) || { echo "$$token" >&2; exit 1; }; \
+		sed -i "s|^AGENT_TOKEN=.*|AGENT_TOKEN=$$token|" .env; \
+		echo 'Registered host "dev", token saved to .env'; \
+	}
+	$(COMPOSE) --profile agent up --detach --build agent
 
 agent-test: | .cache/go ## Vet and test the Go agent
 	$(GO) sh -c 'test -z "$$(gofmt -l .)" || { gofmt -l .; echo "gofmt: files above need formatting" >&2; exit 1; } && go vet ./... && go test ./...'

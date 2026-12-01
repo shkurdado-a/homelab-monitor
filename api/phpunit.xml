@@ -36,6 +36,8 @@
         <server name="DB_URL" value=""/>
         <server name="MAIL_MAILER" value="array"/>
         <server name="QUEUE_CONNECTION" value="sync"/>
+        <!-- A Redis database of its own: tests flush it freely. -->
+        <server name="REDIS_DB" value="15"/>
         <server name="SESSION_DRIVER" value="array"/>
     </php>
 </phpunit>

@@ -1,0 +1,22 @@
+<?php
+
+return [
+
+    /*
+    | A host that has not reported for this long is considered down. The agent
+    | reports every 30 seconds, so two minutes tolerates three lost reports.
+    */
+    'host_down_after_sec' => (int) env('MONITOR_HOST_DOWN_AFTER_SEC', 120),
+
+    'ingest' => [
+        /*
+        | Reports per minute accepted from one host. A healthy agent sends two;
+        | the headroom lets it replay its buffer after an outage.
+        */
+        'rate_limit_per_minute' => (int) env('MONITOR_INGEST_RATE_LIMIT', 30),
+
+        // Redis list where accepted metrics wait for the ClickHouse flush.
+        'buffer_key' => 'metrics:buffer',
+    ],
+
+];
