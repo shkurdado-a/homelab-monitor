@@ -253,3 +253,40 @@ Why things are the way they are. One section per piece of work, newest last.
   it there, so the stack also starts offline after the first run.
 - **Remote hosts are added by dropping a file** into
   `dev/prometheus/targets/`; `file_sd_configs` reloads it without a restart.
+
+## Dashboard
+
+- **Session cookie, not a token in JavaScript.** The dashboard is a
+  first-party SPA on the same origin as the API, so it uses Sanctum's SPA
+  authentication: an HttpOnly session cookie plus the XSRF header. A token in
+  `localStorage` would be readable by any script on the page.
+- **One origin in development too.** nginx proxies `/` to the Vite dev server
+  and `/api` to Laravel, so cookies, CSRF and routing behave as in production
+  and there is no CORS configuration to get wrong.
+- **Sanctum's CSRF route lives under `/api/v1`**, so the reverse proxy needs
+  one rule for Laravel instead of two.
+- **Agents and the dashboard authenticate differently on purpose.** A host
+  token can only post reports; it is not accepted by any read endpoint.
+- **The first account comes from `ADMIN_EMAIL`/`ADMIN_PASSWORD`** and is
+  created by `make up` only if missing, so a fresh clone can be logged in to
+  and a changed password is never overwritten.
+- **The summary is computed on the server.** KPI numbers and the "Needs
+  attention" list come from one endpoint; the browser does not re-derive
+  alert logic from raw rows.
+- **A silent host's last state is not current state.** Its containers are
+  shown as "unknown", greyed out, and are not counted as running or failed.
+- **"Unknown" stays visible as unknown**: no apt means "No data", not zero
+  updates; an image that cannot be checked says "Not checked", not "Up to
+  date".
+- **Exit code 0 is a finished job, not a problem.** The agent reports the
+  exit code so that a one-shot container does not sit in the problem list
+  forever.
+- **Sparklines are plain SVG, charts are ECharts**, imported piecewise and
+  split into their own chunk, loaded only by the host page.
+- **Filtering, grouping and formatting are pure functions** in `web/src/lib`
+  with unit tests; components only render their result.
+- **No product logos.** The design mock-up used them; they are trademarks, so
+  the table shows a generic icon per kind of software instead.
+- **Polling every 30 seconds, paused while the tab is hidden.** The agent
+  reports at the same interval; a WebSocket would add a moving part for no
+  fresher data.

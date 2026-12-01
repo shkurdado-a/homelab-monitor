@@ -46,6 +46,9 @@ make up          build, start, wait until every service is healthy
 make down        stop, keep data volumes
 make logs        follow logs (make logs s=api)
 make test        API tests (make test a="--filter=Health")
+make web-test    dashboard: vue-tsc and Vitest
+make agent-test  agent: gofmt, go vet, go test
+make lint        Pint and Larastan (make fix to apply Pint)
 make shell-api   shell in the api container (artisan, composer)
 ```
 

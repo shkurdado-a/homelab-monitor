@@ -12,6 +12,8 @@ x-api-environment: &api-environment
   APP_DEBUG: ${APP_DEBUG:-true}
   APP_KEY: ${APP_KEY:?run "make up" to generate .env}
   APP_URL: ${APP_URL:-http://localhost:8080}
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
   DB_HOST: postgres
   DB_PORT: 5432
   DB_DATABASE: monitor
@@ -208,6 +210,25 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    restart: unless-stopped
+
+  # The dashboard in development: Vite's dev server with hot reload, reached
+  # through nginx so that it shares an origin (and the session cookie) with
+  # the API. The production image is built from web/Dockerfile.
+  web:
+    image: node:24-alpine
+    working_dir: /app
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
+    command: ["npm", "run", "dev"]
+    volumes:
+      - ../web:/app
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5173/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
     restart: unless-stopped
 
   nginx:

@@ -17,15 +17,16 @@ AGENT_VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || ech
 
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help agent-up up down logs test lint fix migrate shell-api agent-test agent-build
+.PHONY: help agent-up up down logs test web-test lint fix migrate shell-api agent-test agent-build
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-zA-Z_-]+:.*## / {printf "  make %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-up: .env api/vendor/autoload.php notifier/vendor/autoload.php ## Build, start and wait until every service is healthy
+up: .env api/vendor/autoload.php notifier/vendor/autoload.php web/node_modules/.package-lock.json ## Build, start and wait until every service is healthy
 	$(COMPOSE) up --detach --build --wait
 	$(COMPOSE) exec -T api php artisan migrate --force
 	$(COMPOSE) exec -T api php artisan clickhouse:migrate
+	$(COMPOSE) exec -T api php artisan user:create
 
 down: .env ## Stop the stack (data volumes are kept)
 	$(COMPOSE) --profile agent down
@@ -36,6 +37,10 @@ logs: .env ## Follow logs; one service: make logs s=api
 test: .env ## Run API and notifier tests; pass options: make test a="--filter=Health"
 	$(COMPOSE) exec api php artisan test $(a)
 	$(COMPOSE) exec notifier php artisan test $(a)
+
+web-test: .env ## Type-check and test the dashboard
+	$(COMPOSE) exec web npm run typecheck
+	$(COMPOSE) exec web npm test
 
 lint: .env ## Code style (Pint) and static analysis (Larastan)
 	$(COMPOSE) exec api vendor/bin/pint --test
@@ -94,6 +99,11 @@ agent-build: | .cache/go ## Build static agent binaries into agent/dist/
 # without it the file would stay older than the lock and this would run forever.
 api/vendor/autoload.php: api/composer.lock | .env
 	$(COMPOSE) run --rm --no-deps api composer install
+	@touch $@
+
+# npm writes this file last, so it is newer than the lock after an install.
+web/node_modules/.package-lock.json: web/package-lock.json | .env
+	$(COMPOSE) run --rm --no-deps web npm ci --no-audit --no-fund
 	@touch $@
 
 notifier/vendor/autoload.php: notifier/composer.lock | .env
