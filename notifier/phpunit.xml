@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+>
+    <testsuites>
+        <testsuite name="Unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>app</directory>
+        </include>
+    </source>
+    <php>
+        <!-- <server>, not <env>: container variables would otherwise win. See api/phpunit.xml. -->
+        <server name="APP_ENV" value="testing"/>
+        <server name="CACHE_STORE" value="array"/>
+        <server name="LOG_CHANNEL" value="null"/>
+        <server name="DB_CONNECTION" value="pgsql"/>
+        <server name="DB_DATABASE" value="notifier_test"/>
+        <server name="DB_URL" value=""/>
+        <server name="NOTIFIER_CHANNEL" value="log"/>
+        <server name="TELEGRAM_BOT_TOKEN" value="123456:test-token"/>
+        <server name="TELEGRAM_CHAT_ID" value="42"/>
+    </php>
+</phpunit>

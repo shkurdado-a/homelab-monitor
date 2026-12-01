@@ -1,0 +1,20 @@
+# Keep the build context small and secrets out of the image.
+.git
+.env
+.env.*
+!.env.testing
+vendor
+node_modules
+storage/logs/*
+storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/views/*
+bootstrap/cache/*.php
+.phpunit.cache
+.phpunit.result.cache
+tests
+phpunit.xml
+phpstan.neon
+pint.json
+Dockerfile
+.dockerignore

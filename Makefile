@@ -22,7 +22,7 @@ AGENT_VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || ech
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-zA-Z_-]+:.*## / {printf "  make %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-up: .env api/vendor/autoload.php ## Build, start and wait until every service is healthy
+up: .env api/vendor/autoload.php notifier/vendor/autoload.php ## Build, start and wait until every service is healthy
 	$(COMPOSE) up --detach --build --wait
 	$(COMPOSE) exec -T api php artisan migrate --force
 
@@ -32,15 +32,19 @@ down: .env ## Stop the stack (data volumes are kept)
 logs: .env ## Follow logs; one service: make logs s=api
 	$(COMPOSE) logs --follow --tail=100 $(s)
 
-test: .env ## Run API tests; pass options: make test a="--filter=Health"
+test: .env ## Run API and notifier tests; pass options: make test a="--filter=Health"
 	$(COMPOSE) exec api php artisan test $(a)
+	$(COMPOSE) exec notifier php artisan test $(a)
 
-lint: .env ## Code style (Pint) and static analysis (Larastan) for the API
+lint: .env ## Code style (Pint) and static analysis (Larastan)
 	$(COMPOSE) exec api vendor/bin/pint --test
 	$(COMPOSE) exec api vendor/bin/phpstan analyse --memory-limit=1G --no-progress
+	$(COMPOSE) exec notifier vendor/bin/pint --test
+	$(COMPOSE) exec notifier vendor/bin/phpstan analyse --memory-limit=1G --no-progress
 
 fix: .env ## Fix code style in place
 	$(COMPOSE) exec api vendor/bin/pint
+	$(COMPOSE) exec notifier vendor/bin/pint
 
 migrate: .env ## Apply database migrations
 	$(COMPOSE) exec api php artisan migrate --force
@@ -89,4 +93,8 @@ agent-build: | .cache/go ## Build static agent binaries into agent/dist/
 # without it the file would stay older than the lock and this would run forever.
 api/vendor/autoload.php: api/composer.lock | .env
 	$(COMPOSE) run --rm --no-deps api composer install
+	@touch $@
+
+notifier/vendor/autoload.php: notifier/composer.lock | .env
+	$(COMPOSE) run --rm --no-deps notifier composer install
 	@touch $@
