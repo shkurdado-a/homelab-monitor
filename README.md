@@ -119,3 +119,7 @@ runners and publishes them to GHCR, tagged with the commit. `deploy/` holds a
 compose file that runs those images, with ClickHouse limited for a Raspberry
 Pi. See [deploy/README.md](deploy/README.md) and
 [agent/README.md](agent/README.md).
+
+## License
+
+[MIT](LICENSE)
