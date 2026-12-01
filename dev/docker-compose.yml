@@ -30,6 +30,9 @@ x-api-environment: &api-environment
 # One definition for every container that runs the API code (php-fpm now,
 # scheduler, queue workers and the outbox relay later).
 x-api: &api
+  # One image for all of them; without a name compose would build and tag a
+  # copy per service.
+  image: homelab-monitor-api:dev
   build:
     context: ../api
     target: dev

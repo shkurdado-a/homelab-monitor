@@ -1,6 +1,8 @@
 <?php
 
 use App\Jobs\CheckHostsDown;
+use App\Jobs\CheckImageUpdates;
+use App\Jobs\EvaluateAlertRules;
 use App\Jobs\FlushMetrics;
 use Illuminate\Support\Facades\Schedule;
 
@@ -10,5 +12,9 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::job(new FlushMetrics)->everyFiveSeconds();
 
 Schedule::job(new CheckHostsDown)->everyMinute();
+
+Schedule::job(new EvaluateAlertRules)->everyMinute();
+
+Schedule::job(new CheckImageUpdates)->hourly();
 
 Schedule::command('horizon:snapshot')->everyFiveMinutes();

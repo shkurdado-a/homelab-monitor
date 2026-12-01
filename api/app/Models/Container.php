@@ -26,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property float|null $mem_mb
  * @property Carbon $last_seen_at
  * @property Carbon|null $removed_at
+ * @property string|null $remote_digest only when loaded with withRemoteDigest()
  */
 class Container extends Model
 {
@@ -60,5 +61,26 @@ class Container extends Model
     public function scopePresent(Builder $query): void
     {
         $query->where('status', '!=', self::STATUS_REMOVED);
+    }
+
+    /**
+     * Adds the digest the registry currently serves for the container's image.
+     *
+     * @param  Builder<$this>  $query
+     */
+    public function scopeWithRemoteDigest(Builder $query): void
+    {
+        $query->addSelect(['remote_digest' => ImageCheck::query()
+            ->select('remote_digest')
+            ->whereColumn('image_checks.image', 'containers.image'),
+        ]);
+    }
+
+    /** null: unknown (never checked, check failed, or the image has no digest). */
+    public function updateAvailable(): ?bool
+    {
+        $remote = $this->getAttribute('remote_digest');
+
+        return $remote === null || $this->image_digest === null ? null : $remote !== $this->image_digest;
     }
 }

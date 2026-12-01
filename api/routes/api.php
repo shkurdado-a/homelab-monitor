@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AlertController;
+use App\Http\Controllers\Api\V1\AlertRuleController;
 use App\Http\Controllers\Api\V1\HostController;
 use App\Http\Controllers\Api\V1\HostMetricsController;
 use App\Http\Controllers\Api\V1\IngestController;
@@ -19,4 +21,7 @@ Route::prefix('v1')->group(function () {
     Route::get('/hosts', [HostController::class, 'index']);
     Route::get('/hosts/{host}', [HostController::class, 'show']);
     Route::get('/hosts/{host}/metrics', HostMetricsController::class);
+
+    Route::get('/alerts', [AlertController::class, 'index']);
+    Route::apiResource('alert-rules', AlertRuleController::class)->except('show');
 });

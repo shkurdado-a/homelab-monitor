@@ -23,6 +23,7 @@ class ContainerResource extends JsonResource
             'service' => $this->service,
             'image' => $this->image,
             'image_digest' => $this->image_digest,
+            'update_available' => $this->updateAvailable(),
             'status' => $this->status,
             'restarts' => $this->restarts,
             'started_at' => $this->started_at?->toIso8601ZuluString(),

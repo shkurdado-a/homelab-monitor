@@ -196,3 +196,38 @@ Why things are the way they are. One section per piece of work, newest last.
   with the range: one minute for an hour, two for a day, fifteen for a week.
 - **Tests run against a real ClickHouse** in a `monitor_test` database, for
   the same reason they run against a real PostgreSQL.
+
+## Metric rules, container restarts, image updates
+
+- **"Held for the whole window" is checked with one extreme.** For `>` the
+  lowest minute average in the window must exceed the threshold; for `<` the
+  highest must be below it. One query per rule returns min, max, latest value
+  and the number of minutes with data for every series.
+- **No data is not a met condition.** A window needs at least 80 % of its
+  minutes to fire, which tolerates a single lost report but not a silent
+  host. Without ClickHouse nothing fires and nothing resolves.
+- **Resolve on the latest minute, fire on the whole window.** An alert closes
+  only when the newest value is back to normal; an incomplete window with a
+  bad value keeps it open. This asymmetry prevents flapping.
+- **Rules are evaluated per target.** A disk rule fires separately for every
+  mount point, a container rule for every container, each with its own
+  firing alert.
+- **A restart is an event, not a condition.** `container.restarted` fires when
+  Docker's restart counter grew between two reports, inside the ingest
+  transaction. It closes silently after ten quiet minutes, so a container in
+  a restart loop sends one message per period instead of one per restart.
+- **Deleting or disabling a rule resolves its alerts**, with an event: whoever
+  was told about a problem is also told it is over.
+- **Image updates are checked by the API, hourly.** Agents stay small and
+  need no access to registries; an image used on several hosts is checked
+  once. The check is a HEAD request for the manifest and reads
+  `Docker-Content-Digest`.
+- **The `Accept` header lists manifest lists and OCI indexes first.** Docker
+  stores the digest of the multi-platform list; without those types the
+  registry answers with one platform's manifest and the digests never match.
+- **Authentication follows the registry's own challenge**: an anonymous
+  request, a 401 with `WWW-Authenticate`, a token from the realm it names.
+  One code path serves Docker Hub, GHCR and lscr.io.
+- **A failed check is recorded as an error, not as "up to date"**, and keeps
+  the last known digest. "Update available" is derived per container, by
+  comparing its own digest with the registry's.

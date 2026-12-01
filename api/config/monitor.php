@@ -8,6 +8,13 @@ return [
     */
     'host_down_after_sec' => (int) env('MONITOR_HOST_DOWN_AFTER_SEC', 120),
 
+    /*
+    | A "container restarted" alert closes by itself after this long, so a
+    | container stuck in a restart loop produces one notification per period
+    | instead of one per restart.
+    */
+    'container_restart_quiet_sec' => (int) env('MONITOR_CONTAINER_RESTART_QUIET_SEC', 600),
+
     'ingest' => [
         /*
         | Reports per minute accepted from one host. A healthy agent sends two;

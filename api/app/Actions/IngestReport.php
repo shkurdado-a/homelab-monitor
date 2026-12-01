@@ -2,6 +2,8 @@
 
 namespace App\Actions;
 
+use App\Alerts\AlertManager;
+use App\Models\AlertRule;
 use App\Models\Container;
 use App\Models\Host;
 use App\Models\HostState;
@@ -15,7 +17,10 @@ use Illuminate\Support\Facades\DB;
  */
 class IngestReport
 {
-    public function __construct(private readonly MetricBuffer $buffer) {}
+    public function __construct(
+        private readonly MetricBuffer $buffer,
+        private readonly AlertManager $alerts,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $report  validated by IngestRequest
@@ -123,6 +128,14 @@ class IngestReport
             'removed_at' => null,
         ], $containers);
 
+        // Docker's restart counter only grows while a container exists, so a
+        // higher number than last time means it crashed and was restarted by
+        // its restart policy in between. Read before the upsert overwrites it.
+        $previousRestarts = Container::query()
+            ->where('host_id', $host->id)
+            ->present()
+            ->pluck('restarts', 'docker_id');
+
         if ($rows !== []) {
             Container::query()->upsert(
                 $rows,
@@ -133,6 +146,8 @@ class IngestReport
                 ],
             );
         }
+
+        $this->alertOnRestarts($host, $containers, $previousRestarts->all());
 
         // Everything the host did not mention is gone. Rows are kept, not
         // deleted, so alerts that reference a container keep their context.
@@ -147,6 +162,34 @@ class IngestReport
                 'mem_mb' => null,
                 'updated_at' => $now,
             ]);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $containers
+     * @param  array<string, int>  $previousRestarts  docker_id => restarts before this report
+     */
+    private function alertOnRestarts(Host $host, array $containers, array $previousRestarts): void
+    {
+        $restarted = array_filter(
+            $containers,
+            fn (array $c): bool => isset($previousRestarts[$c['id']]) && $c['restarts'] > $previousRestarts[$c['id']],
+        );
+        if ($restarted === []) {
+            return;
+        }
+
+        $rule = AlertRule::system(AlertRule::KIND_CONTAINER_RESTARTED);
+        if (! $rule->enabled) {
+            return;
+        }
+
+        foreach ($restarted as $container) {
+            // Runs inside the ingest transaction: the alert, its outbox event
+            // and the new restart count are committed together. While an
+            // alert for this container is firing, fire() creates nothing, so
+            // a restart loop does not become a stream of notifications.
+            $this->alerts->fire($rule, $host, $container['name'], (float) $container['restarts']);
+        }
     }
 
     /**

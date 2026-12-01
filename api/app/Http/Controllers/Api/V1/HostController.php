@@ -12,7 +12,7 @@ class HostController extends Controller
     public function index(): AnonymousResourceCollection
     {
         $hosts = Host::query()
-            ->with(['state', 'containers' => fn ($query) => $query->present()->orderBy('name')])
+            ->with(['state', 'containers' => fn ($query) => $query->select('containers.*')->withRemoteDigest()->present()->orderBy('name')])
             ->orderBy('name')
             ->get();
 
@@ -22,7 +22,7 @@ class HostController extends Controller
     public function show(Host $host): HostResource
     {
         return new HostResource(
-            $host->load(['state', 'containers' => fn ($query) => $query->present()->orderBy('name')])
+            $host->load(['state', 'containers' => fn ($query) => $query->select('containers.*')->withRemoteDigest()->present()->orderBy('name')])
         );
     }
 }

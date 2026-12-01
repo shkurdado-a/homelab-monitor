@@ -65,4 +65,44 @@ class MetricsRepository
 
         return $series;
     }
+
+    /**
+     * Per-series statistics over whole minutes in [from, to), for alert
+     * evaluation: how many minutes have data, the lowest and highest minute
+     * average, and the latest one.
+     *
+     * @return list<array{host: string, target: string, minutes: int, min: float, max: float, last: float}>
+     */
+    public function windowStats(string $metric, CarbonImmutable $from, CarbonImmutable $to, ?string $host = null): array
+    {
+        $rows = $this->client->select(
+            'SELECT host, target, count() AS minutes, min(v) AS min, max(v) AS max, argMax(v, minute) AS last
+             FROM (
+                SELECT host, target, minute, avgMerge(avg_state) AS v
+                FROM metrics_1m
+                WHERE metric = {metric:String}
+                  AND minute >= toDateTime({from:UInt32}, \'UTC\')
+                  AND minute < toDateTime({to:UInt32}, \'UTC\')'
+            .($host === null ? '' : ' AND host = {host:String}').
+            ' GROUP BY host, target, minute
+             )
+             GROUP BY host, target
+             ORDER BY host, target',
+            array_filter([
+                'metric' => $metric,
+                'from' => $from->getTimestamp(),
+                'to' => $to->getTimestamp(),
+                'host' => $host,
+            ], fn ($value) => $value !== null),
+        );
+
+        return array_map(fn (array $row): array => [
+            'host' => (string) $row['host'],
+            'target' => (string) $row['target'],
+            'minutes' => (int) $row['minutes'],
+            'min' => (float) $row['min'],
+            'max' => (float) $row['max'],
+            'last' => (float) $row['last'],
+        ], $rows);
+    }
 }
