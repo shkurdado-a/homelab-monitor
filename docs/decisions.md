@@ -336,4 +336,11 @@ Why things are the way they are. One section per piece of work, newest last.
   not a container: it counts pending upgrades with the host's `apt-get`,
   which a container does not have, and it keeps reporting when Docker
   itself is down.
-
+- RabbitMQ's application user is created by `deploy/rabbitmq/start.sh` on
+  every start. A broker that loads definitions at boot does not seed the
+  default user, so a fresh installation had no account at all and the
+  notifier was refused; an old dev volume, seeded before the definitions
+  file existed, hid this. The password cannot live in the tracked
+  definitions file, and setting it on every start makes `.env` its single
+  source. The health check waits for a marker the script leaves once the
+  user and its permissions are in place.

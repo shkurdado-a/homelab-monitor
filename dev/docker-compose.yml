@@ -117,10 +117,14 @@ services:
       # Exchanges, queues and bindings: see deploy/rabbitmq/README.md.
       - ../deploy/rabbitmq/20-definitions.conf:/etc/rabbitmq/conf.d/20-definitions.conf:ro
       - ../deploy/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+      - ../deploy/rabbitmq/start.sh:/usr/local/bin/start.sh:ro
+    command: ["start.sh"]
     ports:
       - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      # Healthy means usable: the application user is set up (start.sh leaves
+      # a marker) and the port answers.
+      test: ["CMD-SHELL", "test -f /tmp/rabbitmq-ready && rabbitmq-diagnostics -q check_port_connectivity"]
       interval: 10s
       timeout: 10s
       retries: 12
