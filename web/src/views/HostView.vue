@@ -92,7 +92,7 @@ const visibleCharts = computed(() =>
           <p class="muted">{{ facts }}</p>
         </div>
         <div class="actions">
-          <HostChips v-if="host" :host="host" />
+          <HostChips v-if="host" :host="host" interactive />
           <div class="ranges" role="group" aria-label="Time range">
             <button v-for="(item, key) in RANGES" :key="key" type="button" class="toggle" :aria-pressed="range === key" @click="range = key">
               {{ item.short }}
@@ -114,7 +114,7 @@ const visibleCharts = computed(() =>
         />
       </div>
 
-      <ContainersTable v-if="host" :hosts="[host]" />
+      <ContainersTable v-if="host" :hosts="[host]" @changed="load" />
     </template>
   </div>
 </template>

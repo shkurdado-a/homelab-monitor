@@ -103,6 +103,14 @@ select {
   color: var(--muted);
 }
 
+button.chip {
+  border: 0;
+  cursor: pointer;
+}
+button.chip:hover {
+  filter: brightness(1.2);
+}
+
 .control {
   height: 40px;
   padding: 0 12px;

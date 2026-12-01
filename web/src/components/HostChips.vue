@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { Host } from '@/api/types'
 import { plural } from '@/lib/format'
+import PackagesDialog from './PackagesDialog.vue'
 
-const props = defineProps<{ host: Host }>()
+// `interactive` turns the pending-updates chip into a button that lists the
+// packages. Not for chips inside a link, such as a host tile.
+const props = defineProps<{ host: Host; interactive?: boolean }>()
+const listing = ref(false)
 
 const updates = computed(() => {
   const pending = props.host.state?.pending_updates
@@ -13,6 +17,10 @@ const updates = computed(() => {
 </script>
 
 <template>
-  <span class="chip" :class="updates.tone">{{ updates.text }}</span>
+  <button v-if="interactive && updates.tone === 'warn'" type="button" class="chip warn" title="Show the packages" @click="listing = true">
+    {{ updates.text }}
+  </button>
+  <span v-else class="chip" :class="updates.tone">{{ updates.text }}</span>
   <span v-if="host.status === 'up' && host.state?.reboot_required" class="chip crit">Reboot required</span>
+  <PackagesDialog v-if="listing" :host="host" @close="listing = false" />
 </template>

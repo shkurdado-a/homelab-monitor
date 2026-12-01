@@ -114,7 +114,7 @@ function onRange(event: Event): void {
         </section>
       </div>
 
-      <ContainersTable :hosts="store.hosts" />
+      <ContainersTable :hosts="store.hosts" @changed="store.refresh" />
     </template>
   </div>
 </template>

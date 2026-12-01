@@ -44,7 +44,7 @@ const top = computed(() => {
         </div>
         <span class="muted facts">{{ facts }}</span>
       </div>
-      <div class="chips"><HostChips :host="host" /></div>
+      <div class="chips"><HostChips :host="host" interactive /></div>
     </div>
     <div class="body">
       <div class="left">

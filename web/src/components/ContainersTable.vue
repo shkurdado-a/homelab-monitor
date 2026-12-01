@@ -15,8 +15,11 @@ import {
 import { megabytes, percent, plural, shortImage, since } from '@/lib/format'
 import { iconFor } from '@/lib/icons'
 import { useNow } from '@/lib/now'
+import UpdateDialog from './UpdateDialog.vue'
 
 const props = defineProps<{ hosts: Host[] }>()
+/** An update or rollback succeeded: the owner of the data should reload it. */
+const emit = defineEmits<{ changed: [] }>()
 const now = useNow(5000)
 
 const filter = ref<Filter>('all')
@@ -24,6 +27,8 @@ const query = ref('')
 const hostFilter = ref('all')
 const grouped = ref(true)
 const collapsed = reactive(new Set<string>())
+/** The container whose update dialog is open. */
+const selected = ref<Row | null>(null)
 
 const multi = computed(() => props.hosts.length > 1)
 const scoped = computed(() =>
@@ -55,11 +60,9 @@ function uptime(row: Row): string {
   return row.finished_at === null ? '—' : `${since(row.finished_at, now.value)} ago`
 }
 
-function update(row: Row): { text: string; tone: string } {
-  if (row.update_available === true) return { text: 'Update available', tone: 'warn' }
-  if (row.update_available === false) return { text: 'Up to date', tone: 'quiet' }
-  // Built locally, pinned by digest, or the registry has not answered yet.
-  return { text: 'Not checked', tone: 'quiet' }
+// null: built locally, pinned by digest, or the registry has not answered yet.
+function noUpdate(row: Row): string {
+  return row.update_available === false ? 'Up to date' : 'Not checked'
 }
 </script>
 
@@ -167,7 +170,16 @@ function update(row: Row): { text: string; tone: string } {
               <span class="mono small num">{{ row.stale ? '—' : percent(row.cpu_pct, 1) }}</span>
               <span class="mono small num">{{ row.stale ? '—' : megabytes(row.mem_mb) }}</span>
               <span class="mono small num muted">{{ uptime(row) }}</span>
-              <span><span class="chip" :class="update(row).tone">{{ update(row).text }}</span></span>
+              <span class="update">
+                <!-- Also for a container that cannot be updated from here: the dialog says what is new and why not. -->
+                <button v-if="row.update_available === true" type="button" class="chip warn" :title="`What is new in ${row.name}`" @click="selected = row">
+                  Update
+                </button>
+                <span v-else class="chip quiet">{{ noUpdate(row) }}</span>
+                <button v-if="row.rollback_available" type="button" class="chip quiet" :title="`Return ${row.name} to its previous version`" @click="selected = row">
+                  Roll back
+                </button>
+              </span>
             </div>
           </template>
         </template>
@@ -177,6 +189,8 @@ function update(row: Row): { text: string; tone: string } {
         </div>
       </div>
     </div>
+
+    <UpdateDialog v-if="selected" :container="selected" @close="selected = null" @changed="emit('changed')" />
   </section>
 </template>
 
@@ -368,6 +382,11 @@ h2 {
   width: 8px;
   height: 8px;
   border-radius: 50%;
+}
+.update {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .empty {
   padding: 32px 12px;

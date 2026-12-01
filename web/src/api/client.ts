@@ -1,4 +1,4 @@
-import type { Host, MetricSeries, Summary, User } from './types'
+import type { Command, ContainerUpdate, Host, HostPackages, MetricSeries, Summary, User } from './types'
 
 /**
  * A failed API call. `status` 0 means the request never got an answer.
@@ -72,4 +72,9 @@ export const api = {
       'GET',
       `/hosts/${hostId}/metrics?${new URLSearchParams({ metric, from: from.toISOString(), to: to.toISOString() })}`,
     ),
+  packages: (hostId: number) => request<HostPackages>('GET', `/hosts/${hostId}/packages`),
+  containerUpdate: (id: number) => request<ContainerUpdate>('GET', `/containers/${id}/update`),
+  startUpdate: (id: number) => request<Command>('POST', `/containers/${id}/update`),
+  startRollback: (id: number) => request<Command>('POST', `/containers/${id}/rollback`),
+  command: (id: string) => request<Command>('GET', `/commands/${id}`),
 }

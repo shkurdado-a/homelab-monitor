@@ -7,7 +7,8 @@ let nextId = 1
 function container(name: string, overrides: Partial<Container> = {}): Container {
   return {
     id: nextId++, host_id: 1, docker_id: name, name, project: null, service: null, image: `example/${name}:1`,
-    image_digest: null, update_available: false, status: 'running', restarts: 0, started_at: null,
+    image_digest: null, image_version: null, remote_version: null, update_available: false, updatable: true,
+    rollback_available: false, status: 'running', restarts: 0, started_at: null,
     finished_at: null, exit_code: null, problem: false, cpu_pct: 1, mem_mb: 100, ...overrides,
   }
 }

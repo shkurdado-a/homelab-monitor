@@ -23,6 +23,8 @@ export interface HostState {
   /** null: the host has no apt, so the number is unknown, not zero. */
   pending_updates: number | null
   reboot_required: boolean
+  /** The agent on this host accepts update and rollback commands. */
+  updates_enabled: boolean
   collected_at: string
 }
 
@@ -36,8 +38,15 @@ export interface Container {
   service: string | null
   image: string
   image_digest: string | null
+  /** Version label of the running image; null when the image declares none. */
+  image_version: string | null
+  remote_version: string | null
   /** null: unknown (never checked, check failed, or a locally built image). */
   update_available: boolean | null
+  /** false: cannot be updated from the monitor; the update dialog says why. */
+  updatable: boolean
+  /** The agent kept the previous image, so the last update can be undone. */
+  rollback_available: boolean
   status: string
   restarts: number
   started_at: string | null
@@ -87,4 +96,76 @@ export interface MetricSeries {
   to: string
   step_sec: number
   series: { target: string; points: Point[] }[]
+}
+
+/** An update or rollback the agent was asked to perform on its host. */
+export interface Command {
+  id: string
+  host_id: number
+  type: 'update' | 'rollback'
+  status: 'pending' | 'running' | 'succeeded' | 'failed'
+  container_name: string
+  image: string
+  from_version: string | null
+  to_version: string | null
+  /** Plain-text log of what the agent ran. */
+  output: string | null
+  created_at: string
+  claimed_at: string | null
+  finished_at: string | null
+}
+
+export interface ImageVersion {
+  version: string | null
+  digest: string | null
+}
+
+export interface Release {
+  tag: string
+  name: string
+  published_at: string | null
+  url: string
+  /** GitHub-flavoured markdown, as the project's maintainers wrote it. */
+  body: string
+}
+
+export interface ContainerUpdate {
+  container: { id: number; host_id: number; name: string; image: string; removed: boolean }
+  current: ImageVersion
+  /** null: no update is available. */
+  next: ImageVersion | null
+  update_available: boolean | null
+  checked_at: string | null
+  check_error: string | null
+  source: string | null
+  changes: {
+    /** range: releases between current and next. latest: versions unknown, the newest release as a guess. */
+    match: 'range' | 'latest' | 'none'
+    releases: Release[]
+    error: string | null
+    url: string | null
+  }
+  can_update: boolean
+  can_rollback: boolean
+  /** Why an update cannot be requested, in words for the user. */
+  blocked_by: string | null
+  /** Pending or running on this host; may belong to another container. */
+  active_command: Command | null
+  /** The last finished command for this container. */
+  last_command: Command | null
+}
+
+export interface Package {
+  name: string
+  /** Empty for a package the upgrade installs for the first time. */
+  current: string
+  new: string
+}
+
+export interface HostPackages {
+  pending_updates: number | null
+  reboot_required: boolean
+  /** null: the agent on this host is too old to list packages. */
+  packages: Package[] | null
+  collected_at: string | null
 }
