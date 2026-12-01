@@ -87,3 +87,72 @@ Why things are the way they are. One section per piece of work, newest last.
   image can be at different versions on different hosts; alert rules have a
   severity; built-in alerts are rows in `alert_rules`, so `alerts.rule_id` is
   never NULL and the partial unique index on firing alerts actually works.
+
+## Alerts and the transactional outbox
+
+- **The dual write problem.** Firing an alert means two things: a row in
+  `alerts` and a message to the notifier. Doing them one after another has no
+  safe order. Save, then publish: a crash in between leaves an alert nobody
+  hears about. Publish, then save: a rollback announces an alert that does
+  not exist. A broker cannot join a PostgreSQL transaction.
+- **Outbox.** The event is written to an `outbox` table in the same
+  transaction as the alert. Either both rows exist or neither. Publishing
+  becomes a separate, retryable step.
+- **The database decides who fires.** "Is there a firing alert already?" is
+  answered by a partial unique index on `(rule_id, host_id, target) WHERE
+  status = 'firing'` and `INSERT ... ON CONFLICT DO NOTHING`, not by a SELECT
+  beforehand. Two evaluators racing each other produce one alert and one
+  event. Resolving uses `UPDATE ... WHERE status = 'firing'` and checks the
+  affected row count for the same reason.
+- **Events are self-contained.** The payload carries the host name, the rule
+  and the alert as they were when it happened. The consumer never calls back.
+- **`host.down` reads PostgreSQL only** (`hosts.last_seen_at`), so the most
+  important alert does not depend on ClickHouse being up.
+
+## Outbox relay
+
+- **At-least-once.** A row is marked published only after the broker
+  confirmed it. A crash between the confirmation and the commit publishes the
+  row again with the same id. Duplicates are possible; losses are not.
+- **`FOR UPDATE SKIP LOCKED`.** Each relay locks the rows it picked; another
+  relay skips them instead of waiting. Several relays can run without
+  coordination and without publishing a row twice.
+- **Publisher confirms plus `mandatory`.** A confirm alone only means the
+  broker took the message. Published to an exchange with no matching queue,
+  it is confirmed and dropped. With `mandatory` such a message is returned
+  and treated as a failure.
+- **A failed event backs off on its own** (`attempts`, `available_at`,
+  exponential up to five minutes) and does not block the events behind it.
+  The price is ordering: consumers must not assume events arrive in order.
+- **Topology belongs to the broker.** Exchanges, queues and bindings are
+  loaded from `dev/rabbitmq/definitions.json` at boot. The publisher starts
+  before the consumer exists, and nothing may be lost in that window; it also
+  keeps queue arguments in exactly one place.
+- **Graceful shutdown.** SIGTERM raises a flag; the batch in flight is
+  confirmed and committed before the process exits.
+
+## Notifier
+
+- **A separate service with its own database.** It shares nothing with the
+  API except the event contract. The API does not know the notifier exists;
+  adding a second consumer is a new queue binding, not a code change.
+- **Exactly-once delivery does not exist; idempotency does.** The relay may
+  publish twice and the broker redelivers anything unacknowledged. The
+  handler inserts the event id into `processed_events` with `ON CONFLICT DO
+  NOTHING` before sending. A duplicate gets zero rows and is acknowledged
+  without sending.
+- **Claim, send, commit, ack.** The claim and the send share a transaction:
+  if Telegram fails, the claim is rolled back and the retry is not mistaken
+  for a duplicate. A crash after the send but before the commit sends the
+  notification twice. The other order would lose it, and for an alert a
+  duplicate is the cheaper mistake.
+- **Manual ack and prefetch 10.** A message is acknowledged only after it is
+  handled; prefetch keeps one consumer from hoarding the queue.
+- **Delayed retry without plugins.** A rejected message is dead-lettered to a
+  queue with a 30-second TTL that nobody consumes, and expires back into the
+  work queue. The broker counts the round trips in the `x-death` header.
+- **Dead-letter queue after five attempts**, and immediately for malformed
+  messages: a retry cannot fix a broken payload, and a poison message must
+  not circulate forever.
+- **Works without a bot.** With no Telegram token, notifications go to the
+  log, so the pipeline can be run and tested end to end locally.

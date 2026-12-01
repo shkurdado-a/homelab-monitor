@@ -1,0 +1,34 @@
+{
+  "vhosts": [{ "name": "/" }],
+  "exchanges": [
+    { "name": "monitor.events", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {} },
+    { "name": "notifier.retry", "vhost": "/", "type": "fanout", "durable": true, "auto_delete": false, "internal": false, "arguments": {} },
+    { "name": "notifier.dead", "vhost": "/", "type": "fanout", "durable": true, "auto_delete": false, "internal": false, "arguments": {} }
+  ],
+  "queues": [
+    {
+      "name": "notifier.alerts", "vhost": "/", "durable": true, "auto_delete": false,
+      "arguments": { "x-queue-type": "quorum", "x-dead-letter-exchange": "notifier.retry" }
+    },
+    {
+      "name": "notifier.alerts.retry", "vhost": "/", "durable": true, "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-message-ttl": 30000,
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "notifier.alerts"
+      }
+    },
+    {
+      "name": "notifier.alerts.dead", "vhost": "/", "durable": true, "auto_delete": false,
+      "arguments": { "x-queue-type": "quorum" }
+    }
+  ],
+  "bindings": [
+    { "source": "monitor.events", "vhost": "/", "destination": "notifier.alerts", "destination_type": "queue", "routing_key": "alert.*", "arguments": {} },
+    { "source": "monitor.events", "vhost": "/", "destination": "notifier.alerts", "destination_type": "queue", "routing_key": "host.*", "arguments": {} },
+    { "source": "monitor.events", "vhost": "/", "destination": "notifier.alerts", "destination_type": "queue", "routing_key": "container.*", "arguments": {} },
+    { "source": "notifier.retry", "vhost": "/", "destination": "notifier.alerts.retry", "destination_type": "queue", "routing_key": "", "arguments": {} },
+    { "source": "notifier.dead", "vhost": "/", "destination": "notifier.alerts.dead", "destination_type": "queue", "routing_key": "", "arguments": {} }
+  ]
+}

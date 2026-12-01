@@ -1,8 +1,11 @@
 <?php
 
-use Illuminate\Foundation\Inspiring;
-use Illuminate\Support\Facades\Artisan;
+use App\Jobs\CheckHostsDown;
+use Illuminate\Support\Facades\Schedule;
 
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote');
+// Runs inside the scheduler process for now; moves to the queue together
+// with the other jobs once Horizon is in place.
+Schedule::call(fn () => dispatch_sync(new CheckHostsDown))
+    ->name('check-hosts-down')
+    ->everyMinute()
+    ->withoutOverlapping();

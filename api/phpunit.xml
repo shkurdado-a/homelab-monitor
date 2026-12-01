@@ -31,6 +31,7 @@
         <server name="BCRYPT_ROUNDS" value="4"/>
         <server name="BROADCAST_CONNECTION" value="null"/>
         <server name="CACHE_STORE" value="array"/>
+        <server name="LOG_CHANNEL" value="null"/>
         <server name="DB_CONNECTION" value="pgsql"/>
         <server name="DB_DATABASE" value="monitor_test"/>
         <server name="DB_URL" value=""/>

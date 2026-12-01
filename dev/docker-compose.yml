@@ -109,6 +109,9 @@ services:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
+      # Exchanges, queues and bindings: see dev/rabbitmq/README.md.
+      - ./rabbitmq/20-definitions.conf:/etc/rabbitmq/conf.d/20-definitions.conf:ro
+      - ./rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
     ports:
       - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     healthcheck:
@@ -132,6 +135,64 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+
+  # Laravel's scheduler as a long-running process instead of cron: one
+  # container, one foreground process, logs to stderr like everything else.
+  scheduler:
+    <<: *api
+    command: ["php", "artisan", "schedule:work"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Publishes outbox rows to RabbitMQ. Safe to scale: rows are claimed with
+  # FOR UPDATE SKIP LOCKED.
+  relay:
+    <<: *api
+    # Exec form: php is PID 1 and receives SIGTERM itself.
+    command: ["php", "artisan", "outbox:relay"]
+    # Time for the batch in flight to be confirmed and committed.
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # A separate service with its own database. Its only input is the queue.
+  notifier:
+    build:
+      context: ../notifier
+      target: dev
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    volumes:
+      - ../notifier:/var/www/html
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      APP_DEBUG: ${APP_DEBUG:-true}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: notifier
+      DB_USERNAME: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    # Run migrations, then replace the shell with the consumer so that php
+    # becomes PID 1 and receives SIGTERM.
+    command: ["sh", "-c", "php artisan migrate --force && exec php artisan notifier:consume"]
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
 
   nginx:
     image: nginx:1.29-alpine

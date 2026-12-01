@@ -3,6 +3,8 @@
 namespace App\Providers;
 
 use App\Http\Middleware\AuthenticateHost;
+use App\Outbox\AmqpPublisher;
+use App\Outbox\Publisher;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -13,7 +15,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        // One connection per process, reused across batches.
+        $this->app->singleton(Publisher::class, AmqpPublisher::class);
     }
 
     public function boot(): void

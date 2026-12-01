@@ -19,13 +19,17 @@ return new class extends Migration
             $table->jsonb('payload');
             $table->timestampTz('created_at');
             $table->timestampTz('published_at')->nullable();
+            // Not before this moment: pushed into the future after a failed
+            // publish, so a broken event backs off instead of being retried
+            // in a tight loop.
+            $table->timestampTz('available_at');
             $table->unsignedInteger('attempts')->default(0);
             $table->text('last_error')->nullable();
         });
 
         // The relay only ever asks for unpublished rows in creation order. A
         // partial index stays tiny no matter how many published rows pile up.
-        DB::statement('CREATE INDEX outbox_unpublished ON outbox (created_at) WHERE published_at IS NULL');
+        DB::statement('CREATE INDEX outbox_unpublished ON outbox (available_at, created_at) WHERE published_at IS NULL');
     }
 
     public function down(): void
