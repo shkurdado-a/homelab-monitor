@@ -3,7 +3,8 @@
 # The agent normally runs as a plain binary under systemd (see deploy/).
 # This image exists for the local dev stack and for hosts where a container
 # is more convenient; it needs the host's /proc, /sys, /etc/os-release and the
-# Docker socket mounted in, see dev/docker-compose.yml.
+# Docker socket mounted in, see dev/docker-compose.yml. It cannot count apt
+# upgrades: there is no apt-get inside.
 
 FROM golang:1.27-alpine AS build
 WORKDIR /src

@@ -33,8 +33,8 @@ agent/     Go agent, one static binary per host            (task 2)
 api/       Laravel: ingest, alert rules, outbox, API       (task 1+)
 notifier/  Laravel: RabbitMQ -> Telegram, its own database (task 8)
 web/       Vue 3 dashboard                                 (task 9)
-dev/       local dev stack only: compose, nginx, init scripts
-deploy/    production compose file, ClickHouse limits, deploy script
+dev/       local dev stack only: compose, nginx, Prometheus, Grafana
+deploy/    self-contained production bundle: compose file, service config, deploy script
 ```
 
 ## Commands

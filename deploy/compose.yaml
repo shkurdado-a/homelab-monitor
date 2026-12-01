@@ -3,8 +3,9 @@
 #   cp .env.example .env && chmod 600 .env   # fill in
 #   ./deploy.sh
 #
-# Run from a checkout of the repository: RabbitMQ's topology and the
-# PostgreSQL init script are shared with the development stack in ../dev.
+# This directory is self-contained: copy it to the server as it is. The
+# development stack mounts the same PostgreSQL init script and RabbitMQ
+# topology from here, so the two cannot drift apart.
 
 name: homelab-monitor
 
@@ -13,6 +14,7 @@ x-api-environment: &api-environment
   APP_DEBUG: "false"
   APP_KEY: ${APP_KEY:?set APP_KEY in .env}
   APP_URL: ${APP_URL:?set APP_URL in .env}
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
   ADMIN_EMAIL: ${ADMIN_EMAIL:-}
   ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
   DB_HOST: postgres
@@ -49,7 +51,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - postgres-data:/var/lib/postgresql
-      - ../dev/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
@@ -100,8 +102,8 @@ services:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
-      - ../dev/rabbitmq/20-definitions.conf:/etc/rabbitmq/conf.d/20-definitions.conf:ro
-      - ../dev/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+      - ./rabbitmq/20-definitions.conf:/etc/rabbitmq/conf.d/20-definitions.conf:ro
+      - ./rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 10s
@@ -189,11 +191,13 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # The dashboard and the reverse proxy: the only published port.
+  # The dashboard and the reverse proxy: the only published port. Loopback
+  # by default; a TLS proxy on the host (tailscale serve, Caddy) faces the
+  # network. HTTP_BIND=0.0.0.0 publishes plain HTTP directly instead.
   web:
     image: ${IMAGE_REPO}/web:${IMAGE_TAG}
     ports:
-      - "${HTTP_PORT:-8080}:80"
+      - "${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:80"
     depends_on:
       api:
         condition: service_healthy

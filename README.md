@@ -108,7 +108,7 @@ api/       Laravel: ingestion, alert rules, outbox, relay, dashboard API
 notifier/  Laravel console service: RabbitMQ -> Telegram, its own database
 web/       Vue 3 dashboard (Pinia, ECharts)
 dev/       local development stack: compose, nginx, Prometheus, Grafana
-deploy/    production compose file and deploy script
+deploy/    self-contained production bundle: compose file, service config, deploy script
 docs/      decisions and their reasons
 ```
 

@@ -6,8 +6,9 @@ nothing here is specific to it.
 ## Before the first start on a Raspberry Pi
 
 - **Page size.** Raspberry Pi OS on a Pi 5 uses a kernel with 16 KB memory
-  pages, which some software built with jemalloc refuses to run on. Check
-  with the same image the stack uses:
+  pages, which some software built with jemalloc refuses to run on. Every
+  image of this stack was checked on such a kernel (Pi 5, Debian 13). To
+  repeat the check with the image the stack uses:
 
   ```sh
   docker run --rm clickhouse/clickhouse-server:25.8-alpine clickhouse-local -q "SELECT version()"
@@ -24,9 +25,10 @@ nothing here is specific to it.
 
 ## Start
 
+This directory is self-contained: nothing outside it is needed on the
+server. Copy it there (or clone the repository and use it in place), then:
+
 ```sh
-git clone https://github.com/shkurdado-a/homelab-monitor.git
-cd homelab-monitor/deploy
 cp .env.example .env && chmod 600 .env   # fill in; see the comments inside
 ./deploy.sh
 ```
@@ -39,10 +41,24 @@ On every start a one-shot `migrate` service applies PostgreSQL and ClickHouse
 migrations and creates the dashboard account from `ADMIN_EMAIL` if it does
 not exist. The application containers start only after it has succeeded.
 
-The stack publishes one port, `HTTP_PORT`. It serves plain HTTP: reach it
-over a private network such as Tailscale, or put a TLS-terminating proxy in
-front of it. `APP_URL` must be the address typed into the browser, otherwise
-logging in will not work.
+## Access
+
+The stack publishes one port, `HTTP_PORT`, as plain HTTP and by default on
+loopback only. A proxy on the same machine terminates TLS and faces the
+network. With Tailscale that is one command, and the dashboard is reachable
+from the tailnet only:
+
+```sh
+sudo tailscale serve --bg --https=8444 http://127.0.0.1:8090
+```
+
+- `APP_URL` must be exactly the address typed into the browser
+  (`https://<machine>.<tailnet>.ts.net:8444`), otherwise logging in will not
+  work. With an `https://` address the session cookie is HTTPS-only.
+- `TRUSTED_PROXIES=*` makes the API believe the proxy's `X-Forwarded-*`
+  headers. That is safe exactly while the port is bound to loopback.
+- Without a proxy: `HTTP_BIND=0.0.0.0`, an `http://` `APP_URL` and an empty
+  `TRUSTED_PROXIES`. Do this on a trusted network only.
 
 ## Add a host
 
@@ -51,8 +67,31 @@ docker compose exec api php artisan host:create pi
 ```
 
 prints a token once. Install the agent on that machine as described in
-[../agent/README.md](../agent/README.md); the binary is an artifact of the CI
-run, the same code is also published as the `agent` image.
+[../agent/README.md](../agent/README.md). The binary is an artifact of the CI
+run; it can also be copied out of the published image, which needs no
+GitHub login and matches the deployed version:
+
+```sh
+id=$(docker create ghcr.io/shkurdado-a/homelab-monitor/agent:sha-1a2b3c4)
+docker cp "$id:/agent" ./homelab-agent && docker rm "$id"
+```
+
+An agent on the same machine as the stack reports to
+`http://127.0.0.1:<HTTP_PORT>`; agents elsewhere use `APP_URL`.
+
+## Backup
+
+Everything worth keeping is in PostgreSQL: hosts and their tokens, alert
+rules, alert history, the dashboard account, the notifier's delivery log.
+Dump it from the running stack; the result is a consistent snapshot:
+
+```sh
+docker compose exec -T postgres pg_dumpall -U monitor --clean | gzip > monitor.sql.gz
+```
+
+Metrics in ClickHouse, the Redis buffer and RabbitMQ queues are not worth
+backing up: they refill within minutes of a restart. Keep a copy of `.env`
+as well: `APP_KEY` and the passwords are not stored anywhere else.
 
 ## Update
 

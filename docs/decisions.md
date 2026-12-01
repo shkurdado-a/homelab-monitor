@@ -125,7 +125,7 @@ Why things are the way they are. One section per piece of work, newest last.
   exponential up to five minutes) and does not block the events behind it.
   The price is ordering: consumers must not assume events arrive in order.
 - **Topology belongs to the broker.** Exchanges, queues and bindings are
-  loaded from `dev/rabbitmq/definitions.json` at boot. The publisher starts
+  loaded from `deploy/rabbitmq/definitions.json` at boot. The publisher starts
   before the consumer exists, and nothing may be lost in that window; it also
   keeps queue arguments in exactly one place.
 - **Graceful shutdown.** SIGTERM raises a flag; the batch in flight is
@@ -316,3 +316,24 @@ Why things are the way they are. One section per piece of work, newest last.
   gracefully, and a container limit, so a mistake in the first cannot take
   the machine down. Its system log tables are removed: on a small disk they
   outgrow the data they describe.
+
+### `deploy/` is self-contained and loopback-only by default
+
+- The PostgreSQL init script and the RabbitMQ topology moved from `dev/` to
+  `deploy/`; the dev stack mounts them from there. A server needs a copy of
+  one directory, not a checkout, and there is still a single copy of each
+  file, so the two stacks cannot drift apart.
+- The published port binds to `127.0.0.1` unless `HTTP_BIND` says otherwise.
+  The expected setup is a TLS proxy on the same host (`tailscale serve`):
+  the dashboard gets HTTPS and is reachable from the tailnet only, while the
+  stack itself stays plain HTTP.
+- `X-Forwarded-*` headers are trusted only when `TRUSTED_PROXIES` is set.
+  Trusting them unconditionally would let any client that can reach the
+  port choose its own address and so reset the login throttle.
+- The session cookie's `Secure` flag follows the scheme of `APP_URL`, so an
+  HTTPS installation needs no extra setting and an HTTP one keeps working.
+- On the machine that runs the stack the agent is still a systemd binary,
+  not a container: it counts pending upgrades with the host's `apt-get`,
+  which a container does not have, and it keeps reporting when Docker
+  itself is down.
+

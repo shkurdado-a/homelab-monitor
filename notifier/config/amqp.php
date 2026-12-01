@@ -10,7 +10,7 @@ return [
 
     /*
     | Queues and exchanges are declared by the broker from a definitions file
-    | (dev/rabbitmq/definitions.json). The names here must match it.
+    | (deploy/rabbitmq/definitions.json). The names here must match it.
     */
     'queue' => env('RABBITMQ_QUEUE', 'notifier.alerts'),
     'dead_exchange' => env('RABBITMQ_DEAD_EXCHANGE', 'notifier.dead'),

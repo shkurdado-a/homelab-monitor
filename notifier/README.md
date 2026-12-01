@@ -23,7 +23,7 @@ monitor.events ──► notifier.alerts ──► notifier:consume ──► Te
    queue and acknowledged.
 
 The queues and their arguments are described in
-[`dev/rabbitmq/README.md`](../dev/rabbitmq/README.md).
+[`deploy/rabbitmq/README.md`](../deploy/rabbitmq/README.md).
 
 ## Configuration
 

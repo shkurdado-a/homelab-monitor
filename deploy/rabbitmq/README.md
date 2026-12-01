@@ -24,4 +24,4 @@
 
 Changing `definitions.json` affects a running broker only for objects that do
 not exist yet; queue arguments are immutable. Delete the queue (or the
-`rabbitmq-data` volume in dev) to apply such a change.
+`rabbitmq-data` volume) to apply such a change.
