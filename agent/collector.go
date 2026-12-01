@@ -9,12 +9,15 @@ import (
 	"github.com/shkurdado-a/homelab-monitor/agent/internal/collect"
 	"github.com/shkurdado-a/homelab-monitor/agent/internal/docker"
 	"github.com/shkurdado-a/homelab-monitor/agent/internal/report"
+	"github.com/shkurdado-a/homelab-monitor/agent/internal/update"
 )
 
 type collector struct {
 	docker  *docker.Client
 	updates *collect.Updates
 	log     *slog.Logger
+	// executor is nil unless update commands are enabled on this host.
+	executor *update.Executor
 
 	dockerDown bool // remembered so the outage is logged once, not every cycle
 }
@@ -40,12 +43,24 @@ func (c *collector) report(ctx context.Context) report.Report {
 	}
 	c.dockerDown = !dockerUp
 
-	return build(now, host, pending, containers, dockerUp)
+	r := build(now, host, pending, containers, dockerUp)
+	if c.executor != nil {
+		r.State.UpdatesEnabled = true
+		if r.State.Containers != nil {
+			// Same order as `containers`: build keeps it.
+			for i := range *r.State.Containers {
+				ct := &containers[i]
+				(*r.State.Containers)[i].Updatable = c.executor.Updatable(ct) == nil
+				(*r.State.Containers)[i].RollbackAvailable = c.executor.RollbackAvailable(ct)
+			}
+		}
+	}
+	return r
 }
 
 // build turns raw samples into the wire format. It is a pure function so the
 // mapping can be tested without a host or a Docker daemon.
-func build(now time.Time, host collect.Host, pending *int, containers []docker.Container, dockerUp bool) report.Report {
+func build(now time.Time, host collect.Host, pending *[]collect.Package, containers []docker.Container, dockerUp bool) report.Report {
 	metrics := []report.Metric{}
 	add := func(name string, value *float64, labels map[string]string) {
 		if value != nil && !math.IsNaN(*value) && !math.IsInf(*value, 0) {
@@ -64,8 +79,17 @@ func build(now time.Time, host collect.Host, pending *int, containers []docker.C
 		OS:             host.OS,
 		UptimeSec:      host.UptimeSec,
 		Load:           [3]float64{round(host.Load[0]), round(host.Load[1]), round(host.Load[2])},
-		PendingUpdates: pending,
 		RebootRequired: host.RebootRequired,
+	}
+	if pending != nil {
+		// The count stays exact even when the list is cut.
+		count := len(*pending)
+		state.PendingUpdates = &count
+		list := make([]report.Package, 0, min(count, maxPackages))
+		for _, p := range (*pending)[:min(count, maxPackages)] {
+			list = append(list, report.Package{Name: p.Name, Current: p.Current, New: p.New})
+		}
+		state.Packages = &list
 	}
 
 	if dockerUp {
@@ -83,6 +107,9 @@ func build(now time.Time, host collect.Host, pending *int, containers []docker.C
 				StartedAt:   ct.StartedAt,
 				FinishedAt:  ct.FinishedAt,
 				ExitCode:    ct.ExitCode,
+
+				ImageVersion: optional(ct.ImageVersion),
+				ImageSource:  optional(ct.ImageSource),
 			})
 			if ct.Usage != nil {
 				labels := map[string]string{"container": ct.Name}
@@ -98,6 +125,9 @@ func build(now time.Time, host collect.Host, pending *int, containers []docker.C
 
 	return report.Report{CollectedAt: now, Metrics: metrics, State: state}
 }
+
+// maxPackages bounds the package list in one report.
+const maxPackages = 300
 
 func optional(s string) *string {
 	if s == "" {

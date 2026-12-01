@@ -10,8 +10,8 @@ API.
 | --- | --- |
 | `/proc`, `/sys` | CPU %, memory %, load average, uptime, CPU temperature (when the board has a thermal zone) |
 | Mounted filesystems | Used % per real disk; one entry per block device, read-only and memory-backed filesystems are skipped |
-| apt | Number of pending upgrades (`apt-get --simulate upgrade`, no root, refreshed every 15 minutes) and the `reboot-required` flag |
-| Docker socket | Every container: name, compose project and service, image and its registry digest, status, restart count, exit code, start and finish time, CPU % and memory |
+| apt | Pending upgrades with current and new version (`apt-get --simulate upgrade`, no root, refreshed every 15 minutes) and the `reboot-required` flag |
+| Docker socket | Every container: name, compose project and service, image, its registry digest, version and source repository (OCI labels), status, restart count, exit code, start and finish time, CPU % and memory |
 
 The report format is defined in [`internal/report`](internal/report/report.go).
 
@@ -41,7 +41,56 @@ The report format is defined in [`internal/report`](internal/report/report.go).
 | `INTERVAL` | `30s` | Time between reports |
 | `UPDATES_INTERVAL` | `15m` | How often apt is asked |
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine socket |
+| `UPDATES_ENABLED` | `false` | Accept update and rollback commands, see below |
+| `UPDATE_ALLOWED_DIRS` | required with updates | Colon-separated directories; only compose projects under them are touched |
+| `STATE_DIR` | `/var/lib/homelab-agent` | Rollback records and pre-update archives |
+| `COMMANDS_INTERVAL` | `10s` | How often the agent asks the API for commands |
 | `HOST_PROC`, `HOST_SYS`, `HOST_ETC`, `HOST_VAR`, `HOST_ROOT` | `/proc`, `/sys`, `/etc`, `/var`, empty | Where the host's directories are mounted when the agent itself runs in a container |
+
+## Updating containers
+
+Off by default: out of the box the agent only reads. With
+`UPDATES_ENABLED=true` it also asks the API for commands every ten seconds and
+executes two of them, `update` and `rollback`, for one container at a time.
+The agent opens no port; it is always the one that calls.
+
+A command names a container and nothing else. The project directory, the
+compose files and the service name are read from that container's own compose
+labels and must lie under `UPDATE_ALLOWED_DIRS` (symlinks are resolved), so
+the API cannot point the agent at an arbitrary path or make it run an
+arbitrary command.
+
+An update is what a careful person would type:
+
+1. tag the running image, so it survives `docker image prune`;
+2. `docker compose pull <service>` while the old version keeps running;
+3. if the service asks for it, stop it and archive its data (below);
+4. `docker compose up -d <service>`;
+5. wait until the container is healthy, or stays up for 20 seconds when it
+   has no health check. Otherwise the command fails and the log says why.
+
+Nothing is rolled back automatically: whether a failed start is worth going
+back for is a human decision. A rollback points the image reference at the
+previous image again (no file is edited), restores the archive if there is
+one and recreates the service. It goes one step back.
+
+A service whose new version may migrate its data in a way the old one cannot
+read asks for a cold copy with two labels in its compose file:
+
+```yaml
+services:
+  homeassistant:
+    labels:
+      # relative to the compose project directory, comma-separated
+      homelab-monitor.update.backup: config
+      homelab-monitor.update.backup-exclude: config/backups
+```
+
+Requirements: the `docker` CLI with the compose plugin on the host, read
+access to the project directories and write access to `STATE_DIR`. Under
+systemd that means the drop-in [`deploy/updates.conf`](deploy/updates.conf),
+which runs the agent as root; read its header before installing it. The
+container image cannot update anything: it has no docker CLI.
 
 ## Try it without an API
 

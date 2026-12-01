@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,18 +56,24 @@ func TestPrettyName(t *testing.T) {
 	}
 }
 
-func TestCountUpgrades(t *testing.T) {
+func TestParseUpgrades(t *testing.T) {
 	out := `Reading package lists...
 Building dependency tree...
 The following packages will be upgraded:
   curl libcurl4
 Inst libcurl4 [7.88.1-10+deb12u7] (7.88.1-10+deb12u8 Debian-Security:12/stable-security [arm64])
 Inst curl [7.88.1-10+deb12u7] (7.88.1-10+deb12u8 Debian-Security:12/stable-security [arm64])
+Inst libnew1 (1.4-2 Debian:12/stable [arm64])
 Conf libcurl4 (7.88.1-10+deb12u8 Debian-Security:12/stable-security [arm64])
 Conf curl (7.88.1-10+deb12u8 Debian-Security:12/stable-security [arm64])
 `
-	if got := countUpgrades([]byte(out)); got != 2 {
-		t.Fatalf("got %d, want 2", got)
+	want := []Package{
+		{Name: "libcurl4", Current: "7.88.1-10+deb12u7", New: "7.88.1-10+deb12u8"},
+		{Name: "curl", Current: "7.88.1-10+deb12u7", New: "7.88.1-10+deb12u8"},
+		{Name: "libnew1", New: "1.4-2"},
+	}
+	if got := parseUpgrades([]byte(out)); !slices.Equal(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
 	}
 }
 
@@ -78,7 +85,7 @@ func TestUpdatesCachesBetweenIntervals(t *testing.T) {
 		return []byte("Inst a\nInst b\nInst c\n"), nil
 	}
 	for range 3 {
-		if got := u.Pending(context.Background()); got == nil || *got != 3 {
+		if got := u.Pending(context.Background()); got == nil || len(*got) != 3 {
 			t.Fatalf("got %v, want 3", got)
 		}
 	}
@@ -91,6 +98,6 @@ func TestUpdatesUnknownWithoutApt(t *testing.T) {
 	u := NewUpdates(time.Hour)
 	u.run = func(context.Context) ([]byte, error) { return nil, errors.New("apt-get: not found") }
 	if got := u.Pending(context.Background()); got != nil {
-		t.Fatalf("no apt must mean unknown, got %d", *got)
+		t.Fatalf("no apt must mean unknown, got %v", *got)
 	}
 }

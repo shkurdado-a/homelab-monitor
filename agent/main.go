@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/shkurdado-a/homelab-monitor/agent/internal/collect"
 	"github.com/shkurdado-a/homelab-monitor/agent/internal/docker"
 	"github.com/shkurdado-a/homelab-monitor/agent/internal/send"
+	"github.com/shkurdado-a/homelab-monitor/agent/internal/update"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -54,10 +56,22 @@ func main() {
 }
 
 func run(ctx context.Context, cfg config, log *slog.Logger, once, stdout bool) error {
+	dockerClient := docker.New(cfg.DockerSocket)
 	collector := &collector{
-		docker:  docker.New(cfg.DockerSocket),
+		docker:  dockerClient,
 		updates: collect.NewUpdates(cfg.UpdatesInterval),
 		log:     log,
+	}
+	if cfg.UpdatesEnabled {
+		if update.Available() {
+			collector.executor = &update.Executor{
+				Docker:      dockerClient,
+				AllowedDirs: cfg.UpdateAllowedDirs,
+				StateDir:    cfg.StateDir,
+			}
+		} else {
+			log.Warn("UPDATES_ENABLED is set, but the docker CLI with the compose plugin was not found; updates stay off")
+		}
 	}
 	sender := &send.Sender{
 		URL:    cfg.APIURL + "/api/v1/ingest",
@@ -94,6 +108,18 @@ func run(ctx context.Context, cfg config, log *slog.Logger, once, stdout bool) e
 	buf := send.NewBuffer(bufferSize)
 	if !stdout {
 		go sender.Run(ctx, buf)
+		if collector.executor != nil {
+			log.Info("update commands are enabled", "allowed_dirs", cfg.UpdateAllowedDirs)
+			poller := &update.Poller{
+				URL:      cfg.APIURL + "/api/v1/agent/commands",
+				Token:    cfg.Token,
+				Client:   &http.Client{Timeout: 15 * time.Second},
+				Executor: collector.executor,
+				Interval: cfg.CommandsInterval,
+				Log:      log,
+			}
+			go poller.Run(ctx)
+		}
 	}
 
 	ticker := time.NewTicker(cfg.Interval)
@@ -133,6 +159,12 @@ type config struct {
 	Interval        time.Duration
 	UpdatesInterval time.Duration
 	DockerSocket    string
+
+	// Update commands: off unless the operator enables them on this host.
+	UpdatesEnabled    bool
+	UpdateAllowedDirs []string
+	StateDir          string
+	CommandsInterval  time.Duration
 }
 
 func loadConfig(stdoutOnly bool) (config, error) {
@@ -148,6 +180,23 @@ func loadConfig(stdoutOnly bool) (config, error) {
 	}
 	if cfg.UpdatesInterval, err = envDuration("UPDATES_INTERVAL", 15*time.Minute); err != nil {
 		return cfg, err
+	}
+	if cfg.CommandsInterval, err = envDuration("COMMANDS_INTERVAL", 10*time.Second); err != nil {
+		return cfg, err
+	}
+	cfg.StateDir = envOr("STATE_DIR", "/var/lib/homelab-agent")
+	if raw := os.Getenv("UPDATES_ENABLED"); raw != "" {
+		if cfg.UpdatesEnabled, err = strconv.ParseBool(raw); err != nil {
+			return cfg, fmt.Errorf("UPDATES_ENABLED: %w (use true or false)", err)
+		}
+	}
+	for _, dir := range strings.Split(os.Getenv("UPDATE_ALLOWED_DIRS"), ":") {
+		if dir = strings.TrimSpace(dir); dir != "" {
+			cfg.UpdateAllowedDirs = append(cfg.UpdateAllowedDirs, dir)
+		}
+	}
+	if cfg.UpdatesEnabled && len(cfg.UpdateAllowedDirs) == 0 {
+		return cfg, errors.New("UPDATES_ENABLED needs UPDATE_ALLOWED_DIRS: the directories whose compose projects may be updated, colon-separated")
 	}
 	if cfg.Interval < time.Second {
 		return cfg, errors.New("INTERVAL must be at least 1s")

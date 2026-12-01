@@ -344,3 +344,47 @@ Why things are the way they are. One section per piece of work, newest last.
   definitions file, and setting it on every start makes `.env` its single
   source. The health check waits for a marker the script leaves once the
   user and its permissions are in place.
+
+## Updating containers from the dashboard
+
+- **The agent pulls commands; nothing is pushed to it.** A host behind NAT or
+  a tailnet needs no open port, and the API holds no credentials for any
+  host. The cost is a delay of up to ten seconds before a command starts.
+- **Off by default, enabled on the host, not in the API.** An update is
+  remote control of a machine. The switch (`UPDATES_ENABLED`) and the scope
+  (`UPDATE_ALLOWED_DIRS`) live in the agent's own configuration, so taking
+  over the API alone does not grant it. The agent reports per container
+  whether it would act, and the dashboard shows the button only then.
+- **A command names a container, never a path or a shell command.** The agent
+  derives everything from the container's compose labels and checks them
+  against the allowed directories. The worst a compromised API can do is
+  update or roll back a service the operator already allowed.
+- **Through the docker CLI and compose, not the Engine API.** Recreating a
+  container by hand (what Watchtower does) means re-implementing compose and
+  drifting from what `docker compose up` produces. The read path keeps using
+  the socket directly; only this optional feature needs the CLI.
+- **Root for updates.** Compose must read the project's `.env`, and a cold
+  copy must read data owned by other users. The docker group was already
+  root-equivalent, so a separate drop-in that says so plainly is more honest
+  than an unprivileged user with a list of exceptions.
+- **No automatic rollback.** The agent reports a failed start with the log
+  and stops. Going back, possibly losing what the new version wrote, is
+  offered as a button, not decided by a timeout.
+- **A cold copy is declared by the service, with labels.** Which directories
+  to archive is knowledge about the application, so it lives in its compose
+  file next to the volumes, not in the monitor's configuration.
+- **One command per host at a time.** Two pulls competing for one SD card or
+  one registry connection gain nothing, and a single queue keeps the log of
+  each command readable.
+- **Versions come from OCI labels, changes from GitHub releases.** A tag like
+  `stable` says nothing; `org.opencontainers.image.version` does. The label
+  of the image on offer costs three registry requests, two of which count
+  against Docker Hub's pull limit, so it is read once per new digest and only
+  for images that name their own version. Release notes are fetched when the
+  dialog is opened and cached for an hour: anonymous GitHub calls are limited
+  to 60 per hour. When versions do not line up with release tags, the newest
+  release is shown and marked as a guess.
+- **Packages are listed, not installed.** Upgrading Docker restarts every
+  container, the monitor included, and firmware needs a reboot. The dashboard
+  shows what is pending and the command to run; it does not run it.
+

@@ -2,10 +2,12 @@
 //
 // The agent needs four read-only calls, so it talks HTTP over the unix socket
 // with the standard library instead of pulling in the official SDK and its
-// dependency tree.
+// dependency tree. Changing containers is not done here: updates go through
+// the docker CLI (see internal/update), the same way a person would do them.
 package docker
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -21,6 +23,18 @@ import (
 const (
 	labelProject = "com.docker.compose.project"
 	labelService = "com.docker.compose.service"
+	labelWorkdir = "com.docker.compose.project.working_dir"
+	labelFiles   = "com.docker.compose.project.config_files"
+
+	// Standard OCI annotations most published images carry.
+	labelVersion = "org.opencontainers.image.version"
+	labelSource  = "org.opencontainers.image.source"
+
+	// Set on a service in the compose file: directories (relative to the
+	// compose project directory, comma-separated) to archive before the
+	// service is updated, and paths inside them to leave out.
+	LabelBackup        = "homelab-monitor.update.backup"
+	LabelBackupExclude = "homelab-monitor.update.backup-exclude"
 
 	// statsConcurrency bounds parallel stats calls: each one makes the daemon
 	// read cgroup files, and a Raspberry Pi has few cores to spare.
@@ -35,10 +49,21 @@ type Container struct {
 	Service     string
 	Image       string
 	ImageDigest string // empty: built locally or pinned by digest
-	Status      string
-	Restarts    int
-	StartedAt   *time.Time
-	FinishedAt  *time.Time
+	ImageID     string
+	// ImageVersion and ImageSource come from the image's OCI labels; empty
+	// when the publisher did not set them.
+	ImageVersion string
+	ImageSource  string
+	// Compose metadata, empty for containers started without compose.
+	WorkingDir  string
+	ConfigFiles []string
+	Labels      map[string]string
+	// Healthy is nil for a container without a health check.
+	Healthy    *bool
+	Status     string
+	Restarts   int
+	StartedAt  *time.Time
+	FinishedAt *time.Time
 	// ExitCode is set only for a container that has stopped: zero tells a
 	// finished one-shot job from a crash.
 	ExitCode *int
@@ -62,7 +87,15 @@ type Client struct {
 
 	mu      sync.Mutex
 	prevCPU map[string]cpuSample // by container ID
-	digests map[string]string    // by image ID
+	images  map[string]imageInfo // by image ID
+}
+
+// imageInfo is what the agent needs from an image. Image IDs are
+// content-addressed, so it never changes and is cached forever.
+type imageInfo struct {
+	repoDigests []string
+	version     string
+	source      string
 }
 
 // New returns a client for the daemon listening on the given unix socket.
@@ -85,7 +118,7 @@ func NewWithHTTP(c *http.Client, baseURL string) *Client {
 		http:    c,
 		baseURL: strings.TrimRight(baseURL, "/"),
 		prevCPU: map[string]cpuSample{},
-		digests: map[string]string{},
+		images:  map[string]imageInfo{},
 	}
 }
 
@@ -135,21 +168,48 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 }
 
 func (c *Client) describe(ctx context.Context, item apiListItem) *Container {
-	var inspect apiInspect
-	if err := c.get(ctx, "/containers/"+item.ID+"/json", &inspect); err != nil {
+	ct, err := c.Inspect(ctx, item.ID)
+	if err != nil {
 		return nil
 	}
+	if ct.Status == "running" {
+		ct.Usage = c.usage(ctx, item.ID)
+	} else {
+		c.mu.Lock()
+		delete(c.prevCPU, item.ID)
+		c.mu.Unlock()
+	}
+	return ct
+}
 
+// Inspect describes one container, without its resource usage.
+func (c *Client) Inspect(ctx context.Context, id string) (*Container, error) {
+	var inspect apiInspect
+	if err := c.get(ctx, "/containers/"+url.PathEscape(id)+"/json", &inspect); err != nil {
+		return nil, err
+	}
+
+	labels := inspect.Config.Labels
 	ct := &Container{
-		ID:         item.ID,
+		ID:         cmp.Or(inspect.ID, id),
 		Name:       strings.TrimPrefix(inspect.Name, "/"),
-		Project:    inspect.Config.Labels[labelProject],
-		Service:    inspect.Config.Labels[labelService],
+		Project:    labels[labelProject],
+		Service:    labels[labelService],
 		Image:      inspect.Config.Image,
+		ImageID:    inspect.Image,
 		Status:     inspect.State.Status,
 		Restarts:   inspect.RestartCount,
 		StartedAt:  parseTime(inspect.State.StartedAt),
 		FinishedAt: parseTime(inspect.State.FinishedAt),
+		WorkingDir: labels[labelWorkdir],
+		Labels:     labels,
+	}
+	if files := labels[labelFiles]; files != "" {
+		ct.ConfigFiles = strings.Split(files, ",")
+	}
+	if inspect.State.Health != nil {
+		healthy := inspect.State.Health.Status == "healthy"
+		ct.Healthy = &healthy
 	}
 	if inspect.State.Running {
 		// A running container's FinishedAt is the end of its previous run.
@@ -160,16 +220,12 @@ func (c *Client) describe(ctx context.Context, item apiListItem) *Container {
 		code := inspect.State.ExitCode
 		ct.ExitCode = &code
 	}
-	ct.ImageDigest = c.imageDigest(ctx, inspect.Image, inspect.Config.Image)
 
-	if inspect.State.Running {
-		ct.Usage = c.usage(ctx, item.ID)
-	} else {
-		c.mu.Lock()
-		delete(c.prevCPU, item.ID)
-		c.mu.Unlock()
-	}
-	return ct
+	image := c.image(ctx, inspect.Image)
+	ct.ImageDigest = pickDigest(image.repoDigests, inspect.Config.Image)
+	ct.ImageVersion = image.version
+	ct.ImageSource = image.source
+	return ct, nil
 }
 
 func (c *Client) usage(ctx context.Context, id string) *Usage {
@@ -200,29 +256,33 @@ func (c *Client) usage(ctx context.Context, id string) *Usage {
 	return &Usage{CPUPercent: pct, MemoryMB: memoryMB(stats.MemoryStats)}
 }
 
-// imageDigest returns the registry digest of an image, or "" when it has none.
-// Image IDs are content-addressed, so the answer never changes and is cached.
-func (c *Client) imageDigest(ctx context.Context, imageID, reference string) string {
+// image returns the cached description of an image; the zero value when the
+// daemon no longer has it.
+func (c *Client) image(ctx context.Context, imageID string) imageInfo {
 	if imageID == "" {
-		return ""
+		return imageInfo{}
 	}
 	c.mu.Lock()
-	digest, ok := c.digests[imageID]
+	info, ok := c.images[imageID]
 	c.mu.Unlock()
 	if ok {
-		return digest
+		return info
 	}
 
 	var image apiImage
 	if err := c.get(ctx, "/images/"+url.PathEscape(imageID)+"/json", &image); err != nil {
-		return ""
+		return imageInfo{}
 	}
-	digest = pickDigest(image.RepoDigests, reference)
+	info = imageInfo{
+		repoDigests: image.RepoDigests,
+		version:     image.Config.Labels[labelVersion],
+		source:      image.Config.Labels[labelSource],
+	}
 
 	c.mu.Lock()
-	c.digests[imageID] = digest
+	c.images[imageID] = info
 	c.mu.Unlock()
-	return digest
+	return info
 }
 
 func (c *Client) get(ctx context.Context, path string, out any) error {
@@ -318,6 +378,7 @@ type apiListItem struct {
 }
 
 type apiInspect struct {
+	ID           string `json:"Id"`
 	Name         string `json:"Name"`
 	Image        string `json:"Image"` // image ID
 	RestartCount int    `json:"RestartCount"`
@@ -327,6 +388,9 @@ type apiInspect struct {
 		StartedAt  string `json:"StartedAt"`
 		FinishedAt string `json:"FinishedAt"`
 		ExitCode   int    `json:"ExitCode"`
+		Health     *struct {
+			Status string `json:"Status"`
+		} `json:"Health"`
 	} `json:"State"`
 	Config struct {
 		Image  string            `json:"Image"` // reference the container was created from
@@ -336,6 +400,9 @@ type apiInspect struct {
 
 type apiImage struct {
 	RepoDigests []string `json:"RepoDigests"`
+	Config      struct {
+		Labels map[string]string `json:"Labels"`
+	} `json:"Config"`
 }
 
 type apiStats struct {

@@ -30,12 +30,14 @@ func TestBuildMatchesTheWireFormat(t *testing.T) {
 			ID: "3f9c2a", Name: "homeassistant", Project: "smarthome", Service: "homeassistant",
 			Image: "ghcr.io/home-assistant/home-assistant:stable", ImageDigest: "sha256:abc",
 			Status: "running", StartedAt: &started,
+			ImageVersion: "2026.11.3", ImageSource: "https://github.com/home-assistant/core",
 			Usage: &docker.Usage{CPUPercent: 6.8, MemoryMB: 820},
 		},
 		{ID: "77aa", Name: "backup", Image: "backup:local", Status: "exited", Restarts: 3},
 	}
 
-	got, err := json.MarshalIndent(build(now, host, ptr(12), containers, true), "", "  ")
+	pending := []collect.Package{{Name: "curl", Current: "7.88.1-10", New: "7.88.1-11"}, {Name: "libnew1", New: "1.4-2"}}
+	got, err := json.MarshalIndent(build(now, host, &pending, containers, true), "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,15 +56,23 @@ func TestBuildMatchesTheWireFormat(t *testing.T) {
     "os": "Debian GNU/Linux 12 (bookworm) arm64",
     "uptime_sec": 777600,
     "load": [1.24, 0.98, 0.87],
-    "pending_updates": 12,
+    "pending_updates": 2,
+    "packages": [
+      {"name": "curl", "current": "7.88.1-10", "new": "7.88.1-11"},
+      {"name": "libnew1", "current": "", "new": "1.4-2"}
+    ],
     "reboot_required": true,
+    "updates_enabled": false,
     "containers": [
       {"id": "3f9c2a", "name": "homeassistant", "project": "smarthome", "service": "homeassistant",
        "image": "ghcr.io/home-assistant/home-assistant:stable", "image_digest": "sha256:abc",
-       "status": "running", "restarts": 0, "started_at": "2026-11-12T08:00:00Z", "finished_at": null, "exit_code": null},
+       "status": "running", "restarts": 0, "started_at": "2026-11-12T08:00:00Z", "finished_at": null, "exit_code": null,
+       "image_version": "2026.11.3", "image_source": "https://github.com/home-assistant/core",
+       "updatable": false, "rollback_available": false},
       {"id": "77aa", "name": "backup", "project": null, "service": null,
        "image": "backup:local", "image_digest": null,
-       "status": "exited", "restarts": 3, "started_at": null, "finished_at": null, "exit_code": null}
+       "status": "exited", "restarts": 3, "started_at": null, "finished_at": null, "exit_code": null,
+       "image_version": null, "image_source": null, "updatable": false, "rollback_available": false}
     ]
   }
 }`
