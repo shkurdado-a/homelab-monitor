@@ -213,7 +213,9 @@ services:
   nginx:
     image: nginx:1.29-alpine
     volumes:
-      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      # The directory, not the file: editors replace a file on save, and a
+      # single-file bind mount would keep pointing at the old one.
+      - ./nginx:/etc/nginx/conf.d:ro
     ports:
       - "${HTTP_PORT:-8080}:80"
     depends_on:
@@ -225,6 +227,96 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+    restart: unless-stopped
+
+  # --- The off-the-shelf stack, for comparison with the home-grown one ------
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/targets:/etc/prometheus/targets:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    command:
+      - --path.rootfs=/host
+    # The host's process and network view, not the container's.
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    restart: unless-stopped
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=30s
+    # cAdvisor reads cgroups and the kernel log of the host.
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+    restart: unless-stopped
+
+  # One-shot: fetches community dashboards before Grafana starts.
+  grafana-dashboards:
+    image: busybox:1.37
+    command: ["sh", "/fetch-dashboards.sh"]
+    volumes:
+      - ./grafana/fetch-dashboards.sh:/fetch-dashboards.sh:ro
+      - grafana-dashboards:/dashboards
+    restart: "no"
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      # Served behind nginx under /grafana.
+      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s:%(http_port)s/grafana/"
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_PLUGINS_PREINSTALL: grafana-clickhouse-datasource
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      # Expanded inside the datasource provisioning file.
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards/local:ro
+      - grafana-dashboards:/var/lib/grafana/dashboards/community:ro
+    depends_on:
+      grafana-dashboards:
+        condition: service_completed_successfully
+      prometheus:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
     restart: unless-stopped
 
   # This machine as a monitored host, so the stack has real data to show.
@@ -256,3 +348,6 @@ volumes:
   redis-data:
   clickhouse-data:
   rabbitmq-data:
+  prometheus-data:
+  grafana-data:
+  grafana-dashboards:

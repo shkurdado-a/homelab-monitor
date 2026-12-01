@@ -1,0 +1,19 @@
+apiVersion: 1
+
+providers:
+  # Dashboards kept in this repository.
+  - name: homelab-monitor
+    folder: Homelab Monitor
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/local
+
+  # Community dashboards downloaded at startup by the grafana-dashboards
+  # service, so their large JSON files are not copied into the repository.
+  - name: community
+    folder: Community
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/community

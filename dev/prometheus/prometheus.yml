@@ -1,0 +1,33 @@
+# The industry-standard stack next to the home-grown one: Prometheus pulls
+# metrics from exporters, where the Homelab Monitor agent pushes its own.
+
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Host metrics of the machine running this stack.
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          host: dev
+
+  # Per-container metrics of the same machine.
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+        labels:
+          host: dev
+
+  # Other hosts, reachable by their Tailscale names. Add a file to
+  # dev/prometheus/targets/ (see example.yml.dist); Prometheus picks it up
+  # without a restart.
+  - job_name: remote
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/*.yml"]
+        refresh_interval: 1m

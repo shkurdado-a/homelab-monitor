@@ -231,3 +231,25 @@ Why things are the way they are. One section per piece of work, newest last.
 - **A failed check is recorded as an error, not as "up to date"**, and keeps
   the last known digest. "Update available" is derived per container, by
   comparing its own digest with the registry's.
+
+## Prometheus and Grafana
+
+- **The standard stack runs next to the home-grown one, on purpose.** In
+  production the answer to "how do you monitor this" is Prometheus and
+  Grafana. Building a small version of the same thing shows what those tools
+  do under the hood; running both shows where they differ.
+- **Pull versus push.** Prometheus scrapes exporters on a schedule and learns
+  about a dead target by failing to reach it. The Homelab Monitor agent
+  pushes, which works from behind NAT and over a tailnet without opening
+  ports on the monitored host, at the price of a "host went silent" check on
+  the server.
+- **Grafana reads both stores**: Prometheus natively and ClickHouse through
+  the official plugin. The ClickHouse dashboard queries `metrics_1m` with
+  `GROUP BY` and `-Merge`, like the API does.
+- **Everything is provisioned from files.** Datasources and dashboards are in
+  the repository; a fresh `make up` gives a working Grafana with no clicking.
+- **Community dashboards are downloaded, not committed.** A one-shot service
+  fetches "Node Exporter Full" into a volume before Grafana starts and keeps
+  it there, so the stack also starts offline after the first run.
+- **Remote hosts are added by dropping a file** into
+  `dev/prometheus/targets/`; `file_sd_configs` reloads it without a restart.
