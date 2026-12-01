@@ -13,3 +13,8 @@
 /.vscode/
 .DS_Store
 Thumbs.db
+
+# Go build and module caches used by the agent make targets
+/.cache/
+# Agent binaries
+/agent/dist/

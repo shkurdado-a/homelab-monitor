@@ -1,0 +1,29 @@
+[Unit]
+Description=Homelab Monitor agent
+Documentation=https://github.com/shkurdado-a/homelab-monitor/tree/main/agent
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/homelab-agent
+EnvironmentFile=/etc/homelab-agent/agent.env
+# A dedicated unprivileged user. Membership in the docker group is what lets
+# it read the Docker socket.
+User=homelab-agent
+Group=homelab-agent
+SupplementaryGroups=docker
+Restart=always
+RestartSec=5
+
+# The agent only reads from the system and talks to the network.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

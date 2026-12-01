@@ -36,3 +36,20 @@ Why things are the way they are. One section per piece of work, newest last.
   restart.
 - **Only nginx is published on all interfaces.** Database and broker ports
   bind to 127.0.0.1 for local debugging.
+
+## Agent
+
+- **Go, one static binary.** Nothing to install on a monitored host besides
+  the file and a systemd unit; cross-compiling for the Pi is one env variable.
+- **Standard library instead of the Docker SDK.** The agent needs four GET
+  requests. The SDK would add dozens of transitive dependencies for that.
+- **Container CPU is computed between agent cycles**, from the cumulative
+  counters of two consecutive reports. Asking Docker for a ready-made delta
+  blocks one second per container.
+- **Bounded buffer, oldest dropped first.** For monitoring, the latest sample
+  is worth more than a complete backlog, and an agent must never be the
+  process that eats the host's memory.
+- **The API's answer decides the retry**: retry on network errors, 5xx and
+  429; drop on 422; back off fully on 401.
+- **Absent is different from empty.** `containers` is omitted when Docker is
+  unreachable; `pending_updates` is null without apt.

@@ -6,9 +6,18 @@
 
 COMPOSE := docker compose --env-file .env -f dev/docker-compose.yml
 
+# Go toolchain in a throwaway container, running as the host user. Build and
+# module caches live in .cache/ so repeated runs do not download the world.
+GO_IMAGE := golang:1.27-alpine
+GO := docker run --rm -u "$$(id -u):$$(id -g)" \
+	-v "$(CURDIR)/agent:/src" -v "$(CURDIR)/.cache/go:/cache" -w /src \
+	-e HOME=/tmp -e GOCACHE=/cache/build -e GOMODCACHE=/cache/mod -e CGO_ENABLED=0 \
+	$(GO_IMAGE)
+AGENT_VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
-.PHONY: help up down logs test shell-api
+.PHONY: help up down logs test shell-api agent-test agent-build
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-zA-Z_-]+:.*## / {printf "  make %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -27,6 +36,19 @@ test: .env ## Run API tests; pass options: make test a="--filter=Health"
 
 shell-api: .env ## Open a shell in the api container
 	$(COMPOSE) exec api sh
+
+agent-test: | .cache/go ## Vet and test the Go agent
+	$(GO) sh -c 'test -z "$$(gofmt -l .)" || { gofmt -l .; echo "gofmt: files above need formatting" >&2; exit 1; } && go vet ./... && go test ./...'
+
+agent-build: | .cache/go ## Build static agent binaries into agent/dist/
+	$(GO) sh -c 'for target in linux/amd64 linux/arm64 darwin/arm64; do \
+		GOOS=$${target%/*} GOARCH=$${target#*/} go build -trimpath \
+			-ldflags "-s -w -X main.version=$(AGENT_VERSION)" \
+			-o dist/agent-$${target%/*}-$${target#*/} . || exit 1; \
+	done' && ls -lh agent/dist
+
+.cache/go:
+	@mkdir -p $@
 
 # First run only: an existing .env is never touched, because this rule has no
 # prerequisites. APP_KEY is generated only if it is empty in the template;
