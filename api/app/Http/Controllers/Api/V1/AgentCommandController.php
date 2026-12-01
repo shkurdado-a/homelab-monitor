@@ -46,17 +46,37 @@ class AgentCommandController extends Controller
         ])->values()]);
     }
 
+    /**
+     * The step a running command has reached and its log so far. The agent
+     * repeats it every few seconds, which doubles as a sign of life.
+     */
+    public function progress(Request $request, string $command): JsonResponse
+    {
+        $data = $request->validate([
+            'step' => ['required', 'string', 'max:255'],
+            'output' => ['present', 'nullable', 'string', 'max:65536'],
+        ]);
+
+        $model = $this->find($request, $command);
+        if ($model === null) {
+            return response()->json(['message' => 'Unknown command.'], Response::HTTP_NOT_FOUND);
+        }
+
+        if ($model->status === AgentCommand::STATUS_RUNNING) {
+            $model->update(['step' => $data['step'], 'output' => $data['output'], 'progress_at' => now()]);
+        }
+
+        return response()->json(['status' => 'accepted']);
+    }
+
     public function result(Request $request, string $command): JsonResponse
     {
-        $host = AuthenticateHost::host($request);
         $data = $request->validate([
             'status' => ['required', 'in:succeeded,failed'],
             'output' => ['present', 'nullable', 'string', 'max:65536'],
         ]);
 
-        // Another host's command is "not found", not "forbidden": an agent
-        // learns nothing about commands that are not its own.
-        $model = AgentCommand::query()->where('host_id', $host->id)->find($command);
+        $model = $this->find($request, $command);
         if ($model === null) {
             return response()->json(['message' => 'Unknown command.'], Response::HTTP_NOT_FOUND);
         }
@@ -68,5 +88,14 @@ class AgentCommandController extends Controller
         }
 
         return response()->json(['status' => 'accepted']);
+    }
+
+    /**
+     * Another host's command is "not found", not "forbidden": an agent learns
+     * nothing about commands that are not its own.
+     */
+    private function find(Request $request, string $command): ?AgentCommand
+    {
+        return AgentCommand::query()->where('host_id', AuthenticateHost::host($request)->id)->find($command);
     }
 }

@@ -272,6 +272,34 @@ describe('the agent side', function () {
             ->assertJsonPath('data.output', "$ docker compose pull\nboom");
     });
 
+    it('shows the step a running command has reached', function () {
+        asAgent()->postJson('/api/v1/agent/commands/claim')->assertOk();
+        asAgent()->postJson("/api/v1/agent/commands/{$this->command->id}/progress", ['step' => 'Downloading the new image', 'output' => "$ docker tag\n"])
+            ->assertOk();
+
+        signIn();
+        $this->getJson("/api/v1/commands/{$this->command->id}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'running')
+            ->assertJsonPath('data.step', 'Downloading the new image')
+            ->assertJsonPath('data.output', '$ docker tag');
+        expect($this->command->refresh()->progress_at)->not->toBeNull();
+    });
+
+    it('ignores progress for a command that is not running', function () {
+        asAgent()->postJson('/api/v1/agent/commands/claim')->assertOk();
+        asAgent()->postJson("/api/v1/agent/commands/{$this->command->id}/result", ['status' => 'failed', 'output' => 'boom'])->assertOk();
+        asAgent()->postJson("/api/v1/agent/commands/{$this->command->id}/progress", ['step' => 'Late', 'output' => 'late'])->assertOk();
+
+        $otherToken = Host::generateToken();
+        Host::factory()->withToken($otherToken)->create();
+        asAgent($otherToken)->postJson("/api/v1/agent/commands/{$this->command->id}/progress", ['step' => 'Foreign', 'output' => ''])
+            ->assertNotFound();
+
+        expect($this->command->refresh()->output)->toBe('boom')
+            ->and($this->command->step)->toBeNull();
+    });
+
     it('keeps the first verdict when a result is repeated', function () {
         asAgent()->postJson('/api/v1/agent/commands/claim')->assertOk();
         asAgent()->postJson("/api/v1/agent/commands/{$this->command->id}/result", ['status' => 'succeeded', 'output' => 'ok'])->assertOk();

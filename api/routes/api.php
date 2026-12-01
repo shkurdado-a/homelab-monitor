@@ -25,6 +25,7 @@ Route::prefix('v1')->group(function () {
     // Agents that accept update commands ask for work and report the outcome.
     Route::middleware([AuthenticateHost::class, 'throttle:agent-commands'])->prefix('agent/commands')->group(function () {
         Route::post('/claim', [AgentCommandController::class, 'claim']);
+        Route::post('/{command}/progress', [AgentCommandController::class, 'progress'])->whereUuid('command');
         Route::post('/{command}/result', [AgentCommandController::class, 'result'])->whereUuid('command');
     });
 

@@ -22,6 +22,8 @@ use Illuminate\Support\Carbon;
  * @property string $type
  * @property string $status
  * @property string|null $output
+ * @property string|null $step
+ * @property Carbon|null $progress_at
  * @property int|null $requested_by
  * @property Carbon $created_at
  * @property Carbon|null $claimed_at
@@ -52,6 +54,7 @@ class AgentCommand extends Model
         return [
             'created_at' => 'immutable_datetime',
             'claimed_at' => 'immutable_datetime',
+            'progress_at' => 'immutable_datetime',
             'finished_at' => 'immutable_datetime',
         ];
     }
