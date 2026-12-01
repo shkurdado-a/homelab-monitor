@@ -133,8 +133,9 @@ func (e *Executor) update(ctx context.Context, containerID string, log *transcri
 	if err := e.step(ctx, log, ct.WorkingDir, stepTimeout, "docker", "tag", ct.ImageID, rollbackTag(ct)); err != nil {
 		return err
 	}
-	// Download first, while the old version keeps running.
-	if err := e.step(ctx, log, ct.WorkingDir, pullTimeout, "docker", append(compose, "pull", ct.Service)...); err != nil {
+	// Download first, while the old version keeps running. Quiet: layer
+	// progress would fill the log that is sent back.
+	if err := e.step(ctx, log, ct.WorkingDir, pullTimeout, "docker", append(compose, "pull", "--quiet", ct.Service)...); err != nil {
 		return err
 	}
 

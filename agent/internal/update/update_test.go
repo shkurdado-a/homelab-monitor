@@ -116,7 +116,7 @@ func TestUpdatePullsThenRecreates(t *testing.T) {
 	}
 	equal(t, h.commands(), []string{
 		"docker tag sha256:0123456789abcdef homelab-monitor-rollback/app-web:previous",
-		"compose pull web",
+		"compose pull --quiet web",
 		"compose up -d web",
 		"compose ps -q web",
 	})
@@ -140,7 +140,7 @@ func TestUpdateArchivesLabelledDirectoriesWhileStopped(t *testing.T) {
 	}
 	equal(t, h.commands(), []string{
 		"docker tag sha256:0123456789abcdef homelab-monitor-rollback/app-web:previous",
-		"compose pull web",
+		"compose pull --quiet web",
 		"compose stop web",
 		"tar -czf STATE/backups/app__web-1800000000.tar.gz -C DIR --exclude=data/backups data",
 		"compose up -d web",
