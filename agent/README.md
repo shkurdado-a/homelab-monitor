@@ -41,7 +41,7 @@ The report format is defined in [`internal/report`](internal/report/report.go).
 | `INTERVAL` | `30s` | Time between reports |
 | `UPDATES_INTERVAL` | `15m` | How often apt is asked |
 | `DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine socket |
-| `HOST_PROC`, `HOST_SYS`, `HOST_ETC`, `HOST_VAR` | `/proc`, `/sys`, `/etc`, `/var` | Where the host's directories are mounted when the agent itself runs in a container |
+| `HOST_PROC`, `HOST_SYS`, `HOST_ETC`, `HOST_VAR`, `HOST_ROOT` | `/proc`, `/sys`, `/etc`, `/var`, empty | Where the host's directories are mounted when the agent itself runs in a container |
 
 ## Try it without an API
 

@@ -150,6 +150,30 @@ services:
       retries: 12
     restart: unless-stopped
 
+  # This machine as a monitored host, so the stack has real data to show.
+  # Behind a profile: it needs a host token first, see `make agent-up`.
+  agent:
+    profiles: ["agent"]
+    build:
+      context: ../agent
+    environment:
+      API_URL: http://nginx
+      HOST_TOKEN: ${AGENT_TOKEN:-}
+      HOST_PROC: /host/proc
+      HOST_SYS: /host/sys
+      HOST_ETC: /host/etc
+      HOST_VAR: /host/var
+      HOST_ROOT: /host
+    volumes:
+      # Read-only view of the host: the agent measures the machine, not its
+      # own container.
+      - /:/host:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      nginx:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   redis-data:

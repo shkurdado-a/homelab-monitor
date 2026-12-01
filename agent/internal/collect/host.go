@@ -113,7 +113,9 @@ func disks(ctx context.Context) []Disk {
 
 	var result []Disk
 	for _, m := range realFilesystems(mounts) {
-		usage, err := disk.UsageWithContext(ctx, m.point)
+		// In a container the host's root is mounted somewhere else; the
+		// reported mount point stays the host's own path.
+		usage, err := disk.UsageWithContext(ctx, filepath.Join(os.Getenv("HOST_ROOT"), m.point))
 		if err != nil || usage.Total == 0 {
 			continue
 		}
