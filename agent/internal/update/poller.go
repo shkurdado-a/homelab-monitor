@@ -18,6 +18,9 @@ type Command struct {
 	ContainerID string `json:"container_id"`
 }
 
+// heartbeatInterval is how often a running command says it is still alive.
+const heartbeatInterval = 10 * time.Second
+
 // Poller asks the API for commands and executes them one at a time: two
 // updates running at once would compete for the same daemon and disk.
 type Poller struct {
@@ -59,16 +62,54 @@ func (p *Poller) Run(ctx context.Context) {
 func (p *Poller) execute(ctx context.Context, cmd Command) {
 	p.Log.Info("command received", "id", cmd.ID, "type", cmd.Type, "container", cmd.ContainerID)
 
+	// Progress goes out when a step starts and then every few seconds, so
+	// the dashboard can tell a long download from an agent that went away.
+	// Best effort: a lost progress report changes nothing about the command.
+	steps := make(chan Progress, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		heartbeat := time.NewTicker(heartbeatInterval)
+		defer heartbeat.Stop()
+		var last Progress
+		for {
+			select {
+			case next, open := <-steps:
+				if !open {
+					return
+				}
+				last = next
+			case <-heartbeat.C:
+				if last.Step == "" {
+					continue
+				}
+			}
+			body, _ := json.Marshal(map[string]string{"step": last.Step, "output": last.Output})
+			_ = p.post(ctx, cmd.ID, "progress", body)
+		}
+	}()
+	watch := func(next Progress) {
+		// Only the latest step matters: replace one that was not sent yet.
+		select {
+		case <-steps:
+		default:
+		}
+		steps <- next
+	}
+
 	var output string
 	var err error
 	switch cmd.Type {
 	case "update":
-		output, err = p.Executor.Update(ctx, cmd.ContainerID)
+		output, err = p.Executor.Update(ctx, cmd.ContainerID, watch)
 	case "rollback":
-		output, err = p.Executor.Rollback(ctx, cmd.ContainerID)
+		output, err = p.Executor.Rollback(ctx, cmd.ContainerID, watch)
 	default:
 		err = fmt.Errorf("this agent does not know the command %q", cmd.Type)
 	}
+
+	close(steps)
+	<-done
 
 	result := map[string]string{"status": "succeeded", "output": output}
 	if err != nil {
@@ -83,7 +124,7 @@ func (p *Poller) execute(ctx context.Context, cmd Command) {
 	// a while before giving up on reporting the outcome.
 	body, _ := json.Marshal(result)
 	for attempt := 0; attempt < 30; attempt++ {
-		if p.post(ctx, cmd.ID, body) == nil {
+		if p.post(ctx, cmd.ID, "result", body) == nil {
 			return
 		}
 		select {
@@ -114,8 +155,8 @@ func (p *Poller) fetch(ctx context.Context) ([]Command, error) {
 	return payload.Data, nil
 }
 
-func (p *Poller) post(ctx context.Context, id string, body []byte) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.URL+"/"+id+"/result", bytes.NewReader(body))
+func (p *Poller) post(ctx context.Context, id, what string, body []byte) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.URL+"/"+id+"/"+what, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/shkurdado-a/homelab-monitor/agent/internal/docker"
@@ -110,8 +111,8 @@ func (e *Executor) RollbackAvailable(ct *docker.Container) bool {
 
 // Update pulls the image of the container's service and recreates it. The
 // returned log is meant for a human; it is returned on failure as well.
-func (e *Executor) Update(ctx context.Context, containerID string) (string, error) {
-	log := &transcript{}
+func (e *Executor) Update(ctx context.Context, containerID string, watch func(Progress)) (string, error) {
+	log := &transcript{watch: watch}
 	err := e.update(ctx, containerID, log)
 	return log.String(), err
 }
@@ -133,6 +134,7 @@ func (e *Executor) update(ctx context.Context, containerID string, log *transcri
 	if err := e.step(ctx, log, ct.WorkingDir, stepTimeout, "docker", "tag", ct.ImageID, rollbackTag(ct)); err != nil {
 		return err
 	}
+	log.stage("Downloading the new image")
 	// Download first, while the old version keeps running. Quiet: layer
 	// progress would fill the log that is sent back.
 	if err := e.step(ctx, log, ct.WorkingDir, pullTimeout, "docker", append(compose, "pull", "--quiet", ct.Service)...); err != nil {
@@ -143,6 +145,7 @@ func (e *Executor) update(ctx context.Context, containerID string, log *transcri
 	if len(paths) > 0 {
 		// A cold copy: the new version may migrate its data in a way the old
 		// one cannot read, so the data is archived with the service stopped.
+		log.stage("Stopping the service")
 		if err := e.step(ctx, log, ct.WorkingDir, stepTimeout, "docker", append(compose, "stop", ct.Service)...); err != nil {
 			return err
 		}
@@ -150,6 +153,7 @@ func (e *Executor) update(ctx context.Context, containerID string, log *transcri
 		if err := os.MkdirAll(filepath.Dir(archive), 0o700); err != nil {
 			return err
 		}
+		log.stage("Copying its data")
 		args := []string{"-czf", archive, "-C", ct.WorkingDir}
 		for _, x := range excludes {
 			args = append(args, "--exclude="+x)
@@ -165,6 +169,7 @@ func (e *Executor) update(ctx context.Context, containerID string, log *transcri
 	if err := e.saveRecord(ct, record); err != nil {
 		return err
 	}
+	log.stage("Starting the new version")
 	if err := e.step(ctx, log, ct.WorkingDir, stepTimeout, "docker", append(compose, "up", "-d", ct.Service)...); err != nil {
 		return err
 	}
@@ -173,8 +178,8 @@ func (e *Executor) update(ctx context.Context, containerID string, log *transcri
 
 // Rollback puts the previous image back, restores the archive made before
 // the update when there is one, and recreates the service.
-func (e *Executor) Rollback(ctx context.Context, containerID string) (string, error) {
-	log := &transcript{}
+func (e *Executor) Rollback(ctx context.Context, containerID string, watch func(Progress)) (string, error) {
+	log := &transcript{watch: watch}
 	err := e.rollback(ctx, containerID, log)
 	return log.String(), err
 }
@@ -197,6 +202,7 @@ func (e *Executor) rollback(ctx context.Context, containerID string, log *transc
 	}
 	compose := composeArgs(ct)
 
+	log.stage("Putting the previous image back")
 	// Point the reference from the compose file back at the old image. No
 	// file is edited; the next pull moves it forward again.
 	if err := e.step(ctx, log, ct.WorkingDir, stepTimeout, "docker", "tag", record.ImageID, record.Image); err != nil {
@@ -204,14 +210,17 @@ func (e *Executor) rollback(ctx context.Context, containerID string, log *transc
 	}
 
 	if record.Archive != "" {
+		log.stage("Stopping the service")
 		if err := e.step(ctx, log, ct.WorkingDir, stepTimeout, "docker", append(compose, "stop", ct.Service)...); err != nil {
 			return err
 		}
+		log.stage("Restoring its data")
 		if err := e.restore(ctx, log, ct.WorkingDir, record); err != nil {
 			return err
 		}
 	}
 
+	log.stage("Starting the previous version")
 	if err := e.step(ctx, log, ct.WorkingDir, stepTimeout, "docker", append(compose, "up", "-d", "--force-recreate", ct.Service)...); err != nil {
 		return err
 	}
@@ -274,6 +283,7 @@ func (e *Executor) restore(ctx context.Context, log *transcript, dir string, rec
 // waitHealthy succeeds when the recreated service is up: healthy if it has a
 // health check, otherwise still running after settleTime.
 func (e *Executor) waitHealthy(ctx context.Context, log *transcript, old *docker.Container, compose []string) error {
+	log.stage("Waiting for the service to come up")
 	deadline := e.clock().Add(healthTimeout)
 	var runningSince time.Time
 	for {
@@ -479,24 +489,51 @@ func firstWords(args []string) string {
 	return strings.Join(words, " ")
 }
 
-// transcript is the human-readable log of one command.
-type transcript struct{ b strings.Builder }
+// Progress is what a command is doing right now and its log so far.
+type Progress struct {
+	Step   string
+	Output string
+}
+
+// transcript is the human-readable log of one command. It is read while the
+// command runs, by whoever reports progress, hence the lock.
+type transcript struct {
+	mu    sync.Mutex
+	b     strings.Builder
+	watch func(Progress)
+}
+
+// stage names the part of the work that starts now. A pull or a copy can
+// take minutes, and "running" alone does not tell them from a hang.
+func (t *transcript) stage(name string) {
+	if t.watch != nil {
+		t.watch(Progress{Step: name, Output: t.String()})
+	}
+}
 
 func (t *transcript) command(name string, args []string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	fmt.Fprintf(&t.b, "$ %s %s\n", name, strings.Join(args, " "))
 }
 
 func (t *transcript) output(out []byte) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if s := strings.TrimRight(string(out), "\n"); s != "" {
 		t.b.WriteString(s + "\n")
 	}
 }
 
 func (t *transcript) note(format string, args ...any) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	fmt.Fprintf(&t.b, format+"\n", args...)
 }
 
 func (t *transcript) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	s := t.b.String()
 	if len(s) > maxOutput {
 		s = "[...]\n" + s[len(s)-maxOutput:]

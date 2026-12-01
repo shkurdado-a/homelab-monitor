@@ -69,6 +69,10 @@ An update is what a careful person would type:
 5. wait until the container is healthy, or stays up for 20 seconds when it
    has no health check. Otherwise the command fails and the log says why.
 
+While a command runs the agent tells the API which step it is on and repeats
+that every ten seconds, so the dashboard can tell a long download from an
+agent that went away.
+
 Nothing is rolled back automatically: whether a failed start is worth going
 back for is a human decision. A rollback points the image reference at the
 previous image again (no file is edited), restores the archive if there is

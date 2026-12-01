@@ -110,7 +110,7 @@ func TestUpdatePullsThenRecreates(t *testing.T) {
 	h := newHarness(t)
 	ct := h.container(nil)
 
-	out, err := h.exec.Update(context.Background(), "old")
+	out, err := h.exec.Update(context.Background(), "old", nil)
 	if err != nil {
 		t.Fatalf("update failed: %v\n%s", err, out)
 	}
@@ -135,7 +135,7 @@ func TestUpdateArchivesLabelledDirectoriesWhileStopped(t *testing.T) {
 		docker.LabelBackupExclude: "data/backups",
 	})
 
-	if out, err := h.exec.Update(context.Background(), "old"); err != nil {
+	if out, err := h.exec.Update(context.Background(), "old", nil); err != nil {
 		t.Fatalf("update failed: %v\n%s", err, out)
 	}
 	equal(t, h.commands(), []string{
@@ -153,7 +153,7 @@ func TestUpdateStopsAtAFailedPull(t *testing.T) {
 	ct := h.container(nil)
 	h.failOn = " pull "
 
-	out, err := h.exec.Update(context.Background(), "old")
+	out, err := h.exec.Update(context.Background(), "old", nil)
 	if err == nil {
 		t.Fatal("a failed pull must fail the update")
 	}
@@ -173,7 +173,7 @@ func TestUpdateRestartsTheServiceWhenTheArchiveFails(t *testing.T) {
 	h.container(map[string]string{docker.LabelBackup: "data"})
 	h.failOn = "tar -czf"
 
-	if _, err := h.exec.Update(context.Background(), "old"); err == nil {
+	if _, err := h.exec.Update(context.Background(), "old", nil); err == nil {
 		t.Fatal("a failed archive must fail the update")
 	}
 	got := h.commands()
@@ -187,7 +187,7 @@ func TestUpdateFailsWhenTheServiceDoesNotComeUp(t *testing.T) {
 	h.container(nil)
 	h.docker["new"].Status = "restarting"
 
-	if _, err := h.exec.Update(context.Background(), "old"); err == nil || !strings.Contains(err.Error(), "did not come up") {
+	if _, err := h.exec.Update(context.Background(), "old", nil); err == nil || !strings.Contains(err.Error(), "did not come up") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -203,14 +203,14 @@ func TestRollbackRestoresImageAndData(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(data, "backups", "keep.tar"), []byte("x"), 0o600))
 	must(t, os.WriteFile(filepath.Join(data, "db-wal"), []byte("written by the new version"), 0o600))
 
-	if out, err := h.exec.Update(context.Background(), "old"); err != nil {
+	if out, err := h.exec.Update(context.Background(), "old", nil); err != nil {
 		t.Fatalf("update failed: %v\n%s", err, out)
 	}
 	h.calls = nil
 	h.docker["new"].Project, h.docker["new"].Service = "app", "web"
 	h.docker["new"].WorkingDir, h.docker["new"].ConfigFiles, h.docker["new"].Labels = ct.WorkingDir, ct.ConfigFiles, ct.Labels
 
-	out, err := h.exec.Rollback(context.Background(), "new")
+	out, err := h.exec.Rollback(context.Background(), "new", nil)
 	if err != nil {
 		t.Fatalf("rollback failed: %v\n%s", err, out)
 	}
@@ -235,7 +235,7 @@ func TestRollbackRestoresImageAndData(t *testing.T) {
 func TestRollbackWithoutRecord(t *testing.T) {
 	h := newHarness(t)
 	h.container(nil)
-	if _, err := h.exec.Rollback(context.Background(), "old"); err == nil {
+	if _, err := h.exec.Rollback(context.Background(), "old", nil); err == nil {
 		t.Fatal("there is nothing to roll back to")
 	}
 	if len(h.calls) != 0 {
@@ -276,7 +276,7 @@ func TestPollerExecutesAndReports(t *testing.T) {
 	h.container(nil)
 
 	var mu sync.Mutex
-	var result map[string]string
+	var result, progress map[string]string
 	claimed := false
 	done := make(chan struct{})
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -293,7 +293,16 @@ func TestPollerExecutesAndReports(t *testing.T) {
 			}
 			claimed = true
 			io.WriteString(w, `{"data":[{"id":"c1","type":"update","container_id":"old"},{"id":"c2","type":"reboot","container_id":"old"}]}`)
+		case "/api/v1/agent/commands/c1/progress":
+			if result != nil {
+				t.Errorf("progress arrived after the result")
+			}
+			json.NewDecoder(r.Body).Decode(&progress)
 		case "/api/v1/agent/commands/c1/result":
+			// Steps in between may be skipped, the latest one never is.
+			if progress["step"] != "Waiting for the service to come up" {
+				t.Errorf("the last step was not reported before the result: %v", progress)
+			}
 			json.NewDecoder(r.Body).Decode(&result)
 		case "/api/v1/agent/commands/c2/result":
 			var unknown map[string]string
@@ -332,5 +341,31 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUpdateNamesEachStepBeforeItStarts(t *testing.T) {
+	h := newHarness(t)
+	h.container(map[string]string{docker.LabelBackup: "data"})
+	if err := os.MkdirAll(filepath.Join(h.stacks, "app", "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var steps []string
+	var last Progress
+	if _, err := h.exec.Update(context.Background(), "old", func(p Progress) {
+		steps = append(steps, p.Step)
+		last = p
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	equal(t, steps, []string{
+		"Downloading the new image", "Stopping the service", "Copying its data",
+		"Starting the new version", "Waiting for the service to come up",
+	})
+	// Each report carries the log so far, so the dashboard shows it live.
+	if !strings.Contains(last.Output, "up -d web") {
+		t.Fatalf("the last progress has no log of earlier steps:\n%s", last.Output)
 	}
 }
