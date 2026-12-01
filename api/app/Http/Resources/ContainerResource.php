@@ -28,6 +28,8 @@ class ContainerResource extends JsonResource
             'restarts' => $this->restarts,
             'started_at' => $this->started_at?->toIso8601ZuluString(),
             'finished_at' => $this->finished_at?->toIso8601ZuluString(),
+            'exit_code' => $this->exit_code,
+            'problem' => $this->hasProblem(),
             'cpu_pct' => $this->cpu_pct,
             'mem_mb' => $this->mem_mb,
         ];

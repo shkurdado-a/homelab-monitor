@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property int $restarts
  * @property Carbon|null $started_at
  * @property Carbon|null $finished_at
+ * @property int|null $exit_code
  * @property float|null $cpu_pct
  * @property float|null $mem_mb
  * @property Carbon $last_seen_at
@@ -42,6 +43,7 @@ class Container extends Model
         return [
             'started_at' => 'immutable_datetime',
             'finished_at' => 'immutable_datetime',
+            'exit_code' => 'integer',
             'last_seen_at' => 'immutable_datetime',
             'removed_at' => 'immutable_datetime',
         ];
@@ -74,6 +76,16 @@ class Container extends Model
             ->select('remote_digest')
             ->whereColumn('image_checks.image', 'containers.image'),
         ]);
+    }
+
+    /**
+     * Needs a look: stuck in a restart loop, dead, or stopped with an error.
+     * A container that exited with code 0 is a finished job, not a problem.
+     */
+    public function hasProblem(): bool
+    {
+        return in_array($this->status, ['restarting', 'dead'], true)
+            || ($this->status === 'exited' && $this->exit_code !== null && $this->exit_code !== 0);
     }
 
     /** null: unknown (never checked, check failed, or the image has no digest). */

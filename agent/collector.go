@@ -82,6 +82,7 @@ func build(now time.Time, host collect.Host, pending *int, containers []docker.C
 				Restarts:    ct.Restarts,
 				StartedAt:   ct.StartedAt,
 				FinishedAt:  ct.FinishedAt,
+				ExitCode:    ct.ExitCode,
 			})
 			if ct.Usage != nil {
 				labels := map[string]string{"container": ct.Name}

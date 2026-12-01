@@ -59,10 +59,10 @@ func TestBuildMatchesTheWireFormat(t *testing.T) {
     "containers": [
       {"id": "3f9c2a", "name": "homeassistant", "project": "smarthome", "service": "homeassistant",
        "image": "ghcr.io/home-assistant/home-assistant:stable", "image_digest": "sha256:abc",
-       "status": "running", "restarts": 0, "started_at": "2026-11-12T08:00:00Z", "finished_at": null},
+       "status": "running", "restarts": 0, "started_at": "2026-11-12T08:00:00Z", "finished_at": null, "exit_code": null},
       {"id": "77aa", "name": "backup", "project": null, "service": null,
        "image": "backup:local", "image_digest": null,
-       "status": "exited", "restarts": 3, "started_at": null, "finished_at": null}
+       "status": "exited", "restarts": 3, "started_at": null, "finished_at": null, "exit_code": null}
     ]
   }
 }`

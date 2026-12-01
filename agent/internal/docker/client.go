@@ -39,6 +39,9 @@ type Container struct {
 	Restarts    int
 	StartedAt   *time.Time
 	FinishedAt  *time.Time
+	// ExitCode is set only for a container that has stopped: zero tells a
+	// finished one-shot job from a crash.
+	ExitCode *int
 
 	// Usage is nil for containers that are not running and for the first
 	// sample of a container (CPU needs two samples).
@@ -151,6 +154,11 @@ func (c *Client) describe(ctx context.Context, item apiListItem) *Container {
 	if inspect.State.Running {
 		// A running container's FinishedAt is the end of its previous run.
 		ct.FinishedAt = nil
+	} else if ct.FinishedAt != nil {
+		// A container that was created but never started has no exit code
+		// worth reporting; Docker says 0 for it.
+		code := inspect.State.ExitCode
+		ct.ExitCode = &code
 	}
 	ct.ImageDigest = c.imageDigest(ctx, inspect.Image, inspect.Config.Image)
 
@@ -318,6 +326,7 @@ type apiInspect struct {
 		Running    bool   `json:"Running"`
 		StartedAt  string `json:"StartedAt"`
 		FinishedAt string `json:"FinishedAt"`
+		ExitCode   int    `json:"ExitCode"`
 	} `json:"State"`
 	Config struct {
 		Image  string            `json:"Image"` // reference the container was created from

@@ -53,6 +53,8 @@ return new class extends Migration
             $table->unsignedInteger('restarts')->default(0);
             $table->timestampTz('started_at')->nullable();
             $table->timestampTz('finished_at')->nullable();
+            // Only for a stopped container: 0 is a finished job, anything else a crash.
+            $table->integer('exit_code')->nullable();
             $table->float('cpu_pct')->nullable();
             $table->float('mem_mb')->nullable();
             $table->timestampTz('last_seen_at');

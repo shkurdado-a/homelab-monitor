@@ -121,6 +121,7 @@ class IngestReport
             'restarts' => $c['restarts'],
             'started_at' => isset($c['started_at']) ? CarbonImmutable::parse($c['started_at'])->utc() : null,
             'finished_at' => isset($c['finished_at']) ? CarbonImmutable::parse($c['finished_at'])->utc() : null,
+            'exit_code' => $c['exit_code'] ?? null,
             'cpu_pct' => $usage[$c['name']]['container.cpu_pct'] ?? null,
             'mem_mb' => $usage[$c['name']]['container.mem_mb'] ?? null,
             'last_seen_at' => $now,
@@ -142,7 +143,7 @@ class IngestReport
                 uniqueBy: ['host_id', 'docker_id'],
                 update: [
                     'name', 'project', 'service', 'image', 'image_digest', 'status', 'restarts',
-                    'started_at', 'finished_at', 'cpu_pct', 'mem_mb', 'last_seen_at', 'removed_at', 'updated_at',
+                    'started_at', 'finished_at', 'exit_code', 'cpu_pct', 'mem_mb', 'last_seen_at', 'removed_at', 'updated_at',
                 ],
             );
         }

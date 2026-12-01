@@ -47,4 +47,5 @@ type Container struct {
 	Restarts    int        `json:"restarts"`
 	StartedAt   *time.Time `json:"started_at"`
 	FinishedAt  *time.Time `json:"finished_at"`
+	ExitCode    *int       `json:"exit_code"`
 }

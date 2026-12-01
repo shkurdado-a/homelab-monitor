@@ -53,6 +53,7 @@ class IngestRequest extends FormRequest
             'state.containers.*.restarts' => ['required', 'integer', 'min:0'],
             'state.containers.*.started_at' => ['nullable', 'date'],
             'state.containers.*.finished_at' => ['nullable', 'date'],
+            'state.containers.*.exit_code' => ['nullable', 'integer'],
         ];
     }
 }
