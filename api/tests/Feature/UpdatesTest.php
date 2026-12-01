@@ -84,6 +84,21 @@ describe('what an update would bring', function () {
             ->assertJsonPath('data.changes.releases.0.body', 'Adds B');
     });
 
+    it('follows a container that was recreated by an update', function () {
+        Http::fake(['api.github.com/*' => Http::response([])]);
+        $this->container->update(['status' => 'removed']);
+        $recreated = Container::factory()->for($this->host)->create([
+            'name' => 'app', 'image' => 'ghcr.io/acme/app:stable', 'image_digest' => sha('b'), 'image_version' => '1.6.0',
+        ]);
+
+        $this->getJson("/api/v1/containers/{$this->container->id}/update")
+            ->assertOk()
+            ->assertJsonPath('data.container.id', $recreated->id)
+            ->assertJsonPath('data.container.removed', false)
+            ->assertJsonPath('data.current.version', '1.6.0')
+            ->assertJsonPath('data.update_available', false);
+    });
+
     it('asks GitHub once an hour, not on every opening of the dialog', function () {
         Http::fake(['api.github.com/*' => Http::response([release('v1.6.0')])]);
 

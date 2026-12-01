@@ -25,6 +25,15 @@ class UpdateController extends Controller
 {
     public function show(Container $container, ReleaseNotes $notes): JsonResponse
     {
+        // An update recreates the container, and the recreated one is a new
+        // row. A dialog opened on the old one should follow it.
+        if ($container->status === Container::STATUS_REMOVED) {
+            $container = Container::query()->present()
+                ->where('host_id', $container->host_id)
+                ->where('name', $container->name)
+                ->first() ?? $container;
+        }
+
         $check = ImageCheck::query()->find($container->image);
         $remoteDigest = $check?->remote_digest;
         // Labels describe one digest; after a failed lookup they may be stale.
