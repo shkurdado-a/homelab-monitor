@@ -110,6 +110,10 @@ export interface Command {
   to_version: string | null
   /** Plain-text log of what the agent ran. */
   output: string | null
+  /** What the agent is doing right now, in its own words; older agents do not say. */
+  step: string | null
+  /** When the agent last reported on this command. */
+  progress_at: string | null
   created_at: string
   claimed_at: string | null
   finished_at: string | null
