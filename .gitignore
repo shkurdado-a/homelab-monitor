@@ -1,0 +1,15 @@
+# Secrets: only .env.example is committed
+.env
+.env.*
+!.env.example
+# Not a secret: an intentionally empty placeholder, see the comment inside
+!.env.testing
+
+# Private planning notes
+/docs/private/
+
+# IDE and OS
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,50 @@
+# Homelab Monitor: entry points for the local dev stack.
+#
+# Everything runs in containers; the host needs only docker and make.
+# The compose file is dev/docker-compose.yml, so relative paths inside it are
+# resolved from dev/. Variables come from .env in the repo root.
+
+COMPOSE := docker compose --env-file .env -f dev/docker-compose.yml
+
+.DEFAULT_GOAL := help
+.DELETE_ON_ERROR:
+.PHONY: help up down logs test shell-api
+
+help: ## Show this help
+	@awk -F ':.*## ' '/^[a-zA-Z_-]+:.*## / {printf "  make %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+up: .env api/vendor/autoload.php ## Build, start and wait until every service is healthy
+	$(COMPOSE) up --detach --build --wait
+
+down: .env ## Stop the stack (data volumes are kept)
+	$(COMPOSE) down
+
+logs: .env ## Follow logs; one service: make logs s=api
+	$(COMPOSE) logs --follow --tail=100 $(s)
+
+test: .env ## Run API tests; pass options: make test a="--filter=Health"
+	$(COMPOSE) exec api php artisan test $(a)
+
+shell-api: .env ## Open a shell in the api container
+	$(COMPOSE) exec api sh
+
+# First run only: an existing .env is never touched, because this rule has no
+# prerequisites. APP_KEY is generated only if it is empty in the template;
+# HOST_UID/HOST_GID are filled in only if the template defines them.
+.env:
+	@test -f .env.example || { echo "error: .env.example not found, it is the template for .env" >&2; exit 1; }
+	@key="base64:$$(head -c 32 /dev/urandom | base64)"; \
+	sed -e "s|^APP_KEY=\$$|APP_KEY=$$key|" \
+	    -e "s|^HOST_UID=.*|HOST_UID=$$(id -u)|" \
+	    -e "s|^HOST_GID=.*|HOST_GID=$$(id -g)|" \
+	    .env.example > .env
+	@echo "Created .env from .env.example"
+
+# The code is bind-mounted, so vendor/ lives on the host and a fresh clone has
+# none. Re-runs whenever composer.lock is newer than the installed autoloader.
+# --no-deps: installing packages needs neither the database nor Redis.
+# touch: Composer leaves autoload.php alone when its content is unchanged, so
+# without it the file would stay older than the lock and this would run forever.
+api/vendor/autoload.php: api/composer.lock | .env
+	$(COMPOSE) run --rm --no-deps api composer install
+	@touch $@
