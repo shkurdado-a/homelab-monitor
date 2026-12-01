@@ -88,6 +88,8 @@ class IngestReport
                 'disks' => json_encode($disks, JSON_THROW_ON_ERROR),
                 'pending_updates' => $state['pending_updates'] ?? null,
                 'reboot_required' => $state['reboot_required'],
+                'packages' => isset($state['packages']) ? json_encode($state['packages'], JSON_THROW_ON_ERROR) : null,
+                'updates_enabled' => $state['updates_enabled'] ?? false,
                 'collected_at' => $collectedAt,
                 'updated_at' => $now,
             ]],
@@ -122,6 +124,10 @@ class IngestReport
             'started_at' => isset($c['started_at']) ? CarbonImmutable::parse($c['started_at'])->utc() : null,
             'finished_at' => isset($c['finished_at']) ? CarbonImmutable::parse($c['finished_at'])->utc() : null,
             'exit_code' => $c['exit_code'] ?? null,
+            'image_version' => $c['image_version'] ?? null,
+            'image_source' => $c['image_source'] ?? null,
+            'updatable' => $c['updatable'] ?? false,
+            'rollback_available' => $c['rollback_available'] ?? false,
             'cpu_pct' => $usage[$c['name']]['container.cpu_pct'] ?? null,
             'mem_mb' => $usage[$c['name']]['container.mem_mb'] ?? null,
             'last_seen_at' => $now,
@@ -143,7 +149,7 @@ class IngestReport
                 uniqueBy: ['host_id', 'docker_id'],
                 update: [
                     'name', 'project', 'service', 'image', 'image_digest', 'status', 'restarts',
-                    'started_at', 'finished_at', 'exit_code', 'cpu_pct', 'mem_mb', 'last_seen_at', 'removed_at', 'updated_at',
+                    'started_at', 'finished_at', 'exit_code', 'image_version', 'image_source', 'updatable', 'rollback_available', 'cpu_pct', 'mem_mb', 'last_seen_at', 'removed_at', 'updated_at',
                 ],
             );
         }

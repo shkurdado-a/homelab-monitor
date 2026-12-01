@@ -15,6 +15,8 @@ use Illuminate\Support\Carbon;
  * @property list<array{mount: string, used_pct: float}> $disks
  * @property int|null $pending_updates
  * @property bool $reboot_required
+ * @property list<array{name: string, current: string|null, new: string|null}>|null $packages
+ * @property bool $updates_enabled
  * @property Carbon $collected_at
  * @property Carbon $updated_at
  */
@@ -34,6 +36,8 @@ class HostState extends Model
             'load' => 'array',
             'disks' => 'array',
             'reboot_required' => 'boolean',
+            'packages' => 'array',
+            'updates_enabled' => 'boolean',
             'collected_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

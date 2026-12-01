@@ -3,6 +3,7 @@
 use App\Jobs\CheckHostsDown;
 use App\Jobs\CheckImageUpdates;
 use App\Jobs\EvaluateAlertRules;
+use App\Jobs\ExpireAgentCommands;
 use App\Jobs\FlushMetrics;
 use Illuminate\Support\Facades\Schedule;
 
@@ -16,5 +17,7 @@ Schedule::job(new CheckHostsDown)->everyMinute();
 Schedule::job(new EvaluateAlertRules)->everyMinute();
 
 Schedule::job(new CheckImageUpdates)->hourly();
+
+Schedule::job(new ExpireAgentCommands)->everyMinute();
 
 Schedule::command('horizon:snapshot')->everyFiveMinutes();

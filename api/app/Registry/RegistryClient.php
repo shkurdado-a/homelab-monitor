@@ -28,19 +28,18 @@ class RegistryClient
         'application/vnd.docker.distribution.manifest.v2+json',
     ];
 
+    /**
+     * Anonymous pull tokens, by registry and repository, for this run.
+     *
+     * @var array<string, string>
+     */
+    private array $tokens = [];
+
     public function remoteDigest(ImageReference $image): string
     {
-        try {
-            // HEAD: the digest is in a header, the manifest body is not
-            // needed, and Docker Hub does not count HEAD against pull limits.
-            $response = $this->head($image);
-
-            if ($response->status() === 401) {
-                $response = $this->head($image, $this->token($response, $image));
-            }
-        } catch (ConnectionException $e) {
-            throw new RegistryException("{$image->registry} is unreachable: {$e->getMessage()}");
-        }
+        // HEAD: the digest is in a header, the manifest body is not
+        // needed, and Docker Hub does not count HEAD against pull limits.
+        $response = $this->send('head', $image->manifestUrl(), $image);
 
         if ($response->status() === 404) {
             throw new RegistryException("{$image->repository}:{$image->tag} not found on {$image->registry}");
@@ -57,11 +56,71 @@ class RegistryClient
         return $digest;
     }
 
-    private function head(ImageReference $image, ?string $token = null): Response
+    /**
+     * Reads the OCI labels of the image behind a digest: the version the
+     * publisher gave it and where its source lives.
+     *
+     * Three requests (index, platform manifest, config), and on Docker Hub
+     * the first two count as a pull, so callers ask once per new digest.
+     *
+     * @return array<string, string>
+     */
+    public function labels(ImageReference $image, string $digest): array
     {
-        $request = Http::timeout(10)->withHeaders(['Accept' => implode(', ', self::ACCEPT)]);
+        $base = "https://{$image->apiHost()}/v2/{$image->repository}";
 
-        return ($token === null ? $request : $request->withToken($token))->head($image->manifestUrl());
+        $manifest = $this->json($this->send('get', "{$base}/manifests/{$digest}", $image), $image);
+        if (isset($manifest['manifests'])) {
+            // An index. Labels are the same for every platform, so any real
+            // one will do; attestation entries have the platform "unknown".
+            $entries = array_filter((array) $manifest['manifests'], fn ($m): bool => is_array($m)
+                && ($m['platform']['os'] ?? null) === 'linux'
+                && ($m['platform']['architecture'] ?? 'unknown') !== 'unknown');
+            $entry = array_first($entries);
+            if (! is_array($entry) || ! is_string($entry['digest'] ?? null)) {
+                throw new RegistryException("{$image->repository} has no Linux image in its index");
+            }
+            $manifest = $this->json($this->send('get', "{$base}/manifests/{$entry['digest']}", $image), $image);
+        }
+
+        $config = $manifest['config']['digest'] ?? null;
+        if (! is_string($config)) {
+            throw new RegistryException("{$image->repository} has a manifest without a config");
+        }
+        $labels = $this->json($this->send('get', "{$base}/blobs/{$config}", $image), $image)['config']['Labels'] ?? [];
+
+        return array_filter(is_array($labels) ? $labels : [], is_string(...));
+    }
+
+    /** @return array<string, mixed> */
+    private function json(Response $response, ImageReference $image): array
+    {
+        if ($response->failed() || ! is_array($response->json())) {
+            throw new RegistryException("{$image->registry} answered {$response->status()}");
+        }
+
+        return $response->json();
+    }
+
+    private function send(string $method, string $url, ImageReference $image): Response
+    {
+        $key = "{$image->registry}/{$image->repository}";
+        $request = fn (?string $token): Response => Http::timeout(10)
+            ->withHeaders(['Accept' => implode(', ', self::ACCEPT)])
+            ->when($token !== null, fn ($http) => $http->withToken((string) $token))
+            ->{$method}($url);
+
+        try {
+            $response = $request($this->tokens[$key] ?? null);
+            if ($response->status() === 401) {
+                $this->tokens[$key] = $this->token($response, $image);
+                $response = $request($this->tokens[$key]);
+            }
+        } catch (ConnectionException $e) {
+            throw new RegistryException("{$image->registry} is unreachable: {$e->getMessage()}");
+        }
+
+        return $response;
     }
 
     /**

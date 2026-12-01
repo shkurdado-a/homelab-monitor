@@ -27,7 +27,12 @@ use Illuminate\Support\Carbon;
  * @property float|null $mem_mb
  * @property Carbon $last_seen_at
  * @property Carbon|null $removed_at
+ * @property string|null $image_version
+ * @property string|null $image_source
+ * @property bool $updatable
+ * @property bool $rollback_available
  * @property string|null $remote_digest only when loaded with withRemoteDigest()
+ * @property string|null $remote_version only when loaded with withRemoteDigest()
  */
 class Container extends Model
 {
@@ -46,6 +51,8 @@ class Container extends Model
             'exit_code' => 'integer',
             'last_seen_at' => 'immutable_datetime',
             'removed_at' => 'immutable_datetime',
+            'updatable' => 'boolean',
+            'rollback_available' => 'boolean',
         ];
     }
 
@@ -72,9 +79,16 @@ class Container extends Model
      */
     public function scopeWithRemoteDigest(Builder $query): void
     {
-        $query->addSelect(['remote_digest' => ImageCheck::query()
-            ->select('remote_digest')
-            ->whereColumn('image_checks.image', 'containers.image'),
+        $query->addSelect([
+            'remote_digest' => ImageCheck::query()
+                ->select('remote_digest')
+                ->whereColumn('image_checks.image', 'containers.image'),
+            // Only when it describes the digest above: a failed label lookup
+            // must not pair a new digest with the previous version.
+            'remote_version' => ImageCheck::query()
+                ->select('remote_version')
+                ->whereColumn('image_checks.image', 'containers.image')
+                ->whereColumn('image_checks.labels_digest', 'image_checks.remote_digest'),
         ]);
     }
 

@@ -39,6 +39,12 @@ class IngestRequest extends FormRequest
             'state.load.*' => ['numeric', 'min:0'],
             'state.pending_updates' => ['nullable', 'integer', 'min:0'],
             'state.reboot_required' => ['required', 'boolean'],
+            // Newer agents only; an older one simply does not send these.
+            'state.packages' => ['sometimes', 'nullable', 'array', 'max:300'],
+            'state.packages.*.name' => ['required', 'string', 'max:255'],
+            'state.packages.*.current' => ['present', 'nullable', 'string', 'max:255'],
+            'state.packages.*.new' => ['present', 'nullable', 'string', 'max:255'],
+            'state.updates_enabled' => ['sometimes', 'boolean'],
 
             // Absent: Docker was unreachable, leave known containers alone.
             // Present, even empty: the complete list of containers on the host.
@@ -54,6 +60,10 @@ class IngestRequest extends FormRequest
             'state.containers.*.started_at' => ['nullable', 'date'],
             'state.containers.*.finished_at' => ['nullable', 'date'],
             'state.containers.*.exit_code' => ['nullable', 'integer'],
+            'state.containers.*.image_version' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'state.containers.*.image_source' => ['sometimes', 'nullable', 'string', 'max:512'],
+            'state.containers.*.updatable' => ['sometimes', 'boolean'],
+            'state.containers.*.rollback_available' => ['sometimes', 'boolean'],
         ];
     }
 }

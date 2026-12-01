@@ -31,6 +31,7 @@ class HostResource extends JsonResource
                 'disks' => $state->disks,
                 'pending_updates' => $state->pending_updates,
                 'reboot_required' => $state->reboot_required,
+                'updates_enabled' => $state->updates_enabled,
                 'collected_at' => $state->collected_at->toIso8601ZuluString(),
             ],
             'containers' => ContainerResource::collection($this->whenLoaded('containers')),

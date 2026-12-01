@@ -36,4 +36,18 @@ return [
         'buffer_key' => 'metrics:buffer',
     ],
 
+    'commands' => [
+        /*
+        | An agent with updates enabled asks for work every ten seconds. A
+        | command nobody picked up in this time will not be picked up at all.
+        */
+        'pending_timeout_sec' => (int) env('MONITOR_COMMAND_PENDING_TIMEOUT_SEC', 180),
+
+        /*
+        | Pulling a large image over a slow link takes a while; the agent
+        | itself gives a pull twenty minutes.
+        */
+        'running_timeout_sec' => (int) env('MONITOR_COMMAND_RUNNING_TIMEOUT_SEC', 2700),
+    ],
+
 ];

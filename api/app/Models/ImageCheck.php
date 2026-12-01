@@ -8,6 +8,9 @@ use Illuminate\Support\Carbon;
 /**
  * @property string $image
  * @property string|null $remote_digest
+ * @property string|null $remote_version
+ * @property string|null $remote_source
+ * @property string|null $labels_digest
  * @property Carbon $checked_at
  * @property string|null $error
  */

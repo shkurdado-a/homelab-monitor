@@ -30,14 +30,15 @@ class CheckImageUpdates implements ShouldBeUnique, ShouldQueue
 
     public function handle(RegistryClient $registry): void
     {
-        $images = Container::query()
+        $containers = Container::query()
             ->present()
             // No local digest means the image was built on the host and has
             // nothing to compare with.
             ->whereNotNull('image_digest')
-            ->distinct()
             ->orderBy('image')
-            ->pluck('image');
+            ->get(['image', 'image_digest', 'image_version']);
+        $images = $containers->pluck('image')->unique()->values();
+        $known = ImageCheck::query()->get()->keyBy('image');
 
         foreach ($images as $image) {
             $reference = ImageReference::parse($image);
@@ -51,6 +52,25 @@ class CheckImageUpdates implements ShouldBeUnique, ShouldQueue
                 // Keep the last known digest and record the failure: "could
                 // not check" must not be shown as "up to date".
                 $result = ['error' => mb_substr($e->getMessage(), 0, 500)];
+            }
+
+            // "What would I get" is worth three more requests only when the
+            // running image names its version, a container is actually behind,
+            // and this digest has not been looked at yet.
+            $digest = $result['remote_digest'] ?? null;
+            $behind = $containers->contains(fn (Container $c): bool => $c->image === $image
+                && $c->image_version !== null && $c->image_digest !== $digest);
+            if ($digest !== null && $behind && $known->get($image)?->labels_digest !== $digest) {
+                try {
+                    $labels = $registry->labels($reference, $digest);
+                    $result += [
+                        'remote_version' => $labels['org.opencontainers.image.version'] ?? null,
+                        'remote_source' => $labels['org.opencontainers.image.source'] ?? null,
+                        'labels_digest' => $digest,
+                    ];
+                } catch (RegistryException) {
+                    // The digest alone still tells that an update exists.
+                }
             }
 
             ImageCheck::query()->updateOrCreate(['image' => $image], [...$result, 'checked_at' => now()]);

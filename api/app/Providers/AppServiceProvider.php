@@ -33,6 +33,10 @@ class AppServiceProvider extends ServiceProvider
 
         // Slows down password guessing: per account and address, so a
         // stranger cannot lock the owner out from another IP.
+        // A poll every ten seconds plus results; keyed by host like ingest.
+        RateLimiter::for('agent-commands', fn (Request $request) => Limit::perMinute(60)
+            ->by('agent-commands:'.AuthenticateHost::host($request)->id));
+
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(5)
             ->by('login:'.mb_strtolower((string) $request->input('email')).'|'.$request->ip()));
     }
