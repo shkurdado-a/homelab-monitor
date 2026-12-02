@@ -62,10 +62,10 @@ class CheckImageUpdates implements ShouldBeUnique, ShouldQueue
                 && $c->image_version !== null && $c->image_digest !== $digest);
             if ($digest !== null && $behind && $known->get($image)?->labels_digest !== $digest) {
                 try {
-                    $labels = $registry->labels($reference, $digest);
+                    $described = $registry->describe($reference, $digest);
                     $result += [
-                        'remote_version' => $labels['org.opencontainers.image.version'] ?? null,
-                        'remote_source' => $labels['org.opencontainers.image.source'] ?? null,
+                        'remote_version' => $described['version'],
+                        'remote_source' => $described['source'],
                         'labels_digest' => $digest,
                     ];
                 } catch (RegistryException) {

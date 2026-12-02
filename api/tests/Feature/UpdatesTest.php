@@ -7,6 +7,7 @@ use App\Models\Container;
 use App\Models\Host;
 use App\Models\HostState;
 use App\Models\ImageCheck;
+use App\Registry\EnvVersion;
 use App\Updates\ReleaseNotes;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -193,7 +194,7 @@ describe('issuing a command', function () {
     })->with([
         'updates are off on the host' => [fn ($t) => HostState::query()->update(['updates_enabled' => false]), 'Updates are not enabled in the agent on this host.'],
         'the host never reported' => [fn ($t) => HostState::query()->delete(), 'Updates are not enabled in the agent on this host.'],
-        'not an allowed compose service' => [fn ($t) => $t->container->update(['updatable' => false]), 'The agent will not touch this container: it is not a compose service in an allowed directory.'],
+        'not an allowed compose service' => [fn ($t) => $t->container->update(['updatable' => false]), 'The agent will not update this container: it is not a compose service in an allowed directory, or it is a one-off job that has finished.'],
         'the container is gone' => [fn ($t) => $t->container->update(['status' => 'removed']), 'This container no longer exists on the host.'],
     ]);
 
@@ -384,6 +385,23 @@ describe('reading the version of the image on offer', function () {
             ->and($requests)->toBe(1);
     });
 
+    it('falls back to the version variable of an image without labels', function () {
+        $this->container->update(['image' => 'rabbitmq:4-management-alpine', 'image_version' => '4.4.1']);
+        Http::fake([
+            'registry-1.docker.io/v2/library/rabbitmq/manifests/4-management-alpine' => Http::response('', 200, ['Docker-Content-Digest' => sha('d')]),
+            'registry-1.docker.io/v2/library/rabbitmq/manifests/'.sha('d') => Http::response(['config' => ['digest' => sha('f')]]),
+            'registry-1.docker.io/v2/library/rabbitmq/blobs/'.sha('f') => Http::response(['config' => [
+                'Labels' => null,
+                'Env' => ['PATH=/usr/bin', 'ERLANG_VERSION=28.1', 'RABBITMQ_VERSION=4.4.2'],
+            ]]),
+        ]);
+
+        app()->call([new CheckImageUpdates, 'handle']);
+
+        $check = ImageCheck::query()->where('image', 'rabbitmq:4-management-alpine')->sole();
+        expect($check->remote_version)->toBe('4.4.2')->and($check->remote_source)->toBeNull();
+    });
+
     it('skips the lookup for an image that does not name its own version', function () {
         $this->container->update(['image_version' => null]);
         Http::fake(['ghcr.io/v2/acme/app/manifests/stable' => Http::response('', 200, ['Docker-Content-Digest' => sha('d')])]);
@@ -416,4 +434,13 @@ it('recognises GitHub repositories and versions', function () {
         ->and(ReleaseNotes::repository(null))->toBeNull()
         ->and(ReleaseNotes::normalize('v2026.11.3'))->toBe('2026.11.3')
         ->and(ReleaseNotes::normalize('stable'))->toBeNull();
+});
+
+it('reads only the version variable named after the image', function () {
+    $env = ['GOSU_VERSION=1.17', 'RABBITMQ_VERSION=4.4.1', 'PG_VERSION=18.1-1', 'PG_MAJOR=18'];
+
+    expect(EnvVersion::find('library/rabbitmq', $env))->toBe('4.4.1')
+        ->and(EnvVersion::find('library/postgres', $env))->toBe('18.1-1')
+        ->and(EnvVersion::find('acme/app', $env))->toBeNull()
+        ->and(EnvVersion::find('acme/gosu-wrapper', $env))->toBeNull();
 });

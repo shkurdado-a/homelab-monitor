@@ -154,7 +154,9 @@ services:
 
   horizon:
     <<: *api
-    command: ["php", "artisan", "horizon"]
+    # Not only depends_on: after a restart of the Docker daemon every
+    # container starts at once, and Redis may be a second late.
+    command: ["sh", "-c", "php artisan redis:wait && exec php artisan horizon"]
     stop_grace_period: 60s
     depends_on:
       <<: *after-migrations

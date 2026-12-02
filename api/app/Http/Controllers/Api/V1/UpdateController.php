@@ -154,7 +154,7 @@ class UpdateController extends Controller
             return 'Updates are not enabled in the agent on this host.';
         }
         if (! $container->updatable) {
-            return 'The agent will not touch this container: it is not a compose service in an allowed directory.';
+            return 'The agent will not update this container: it is not a compose service in an allowed directory, or it is a one-off job that has finished.';
         }
         if ($type === AgentCommand::TYPE_ROLLBACK && ! $container->rollback_available) {
             return 'No previous version is kept for this container.';

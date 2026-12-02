@@ -387,4 +387,20 @@ Why things are the way they are. One section per piece of work, newest last.
 - **Packages are listed, not installed.** Upgrading Docker restarts every
   container, the monitor included, and firmware needs a reboot. The dashboard
   shows what is pending and the command to run; it does not run it.
+- **Without a version label, the image's own version variable.** Official
+  images (rabbitmq, redis, postgres, nginx) carry no OCI labels but set
+  `RABBITMQ_VERSION` and the like. Only the variable named after the image is
+  read, with a short alias list (`postgres` uses `PG_VERSION`): the same image
+  also sets `GOSU_VERSION`, and a wrong version is worse than a digest. The
+  rule exists twice, in the agent for the running image and in the API for the
+  one on offer, because neither side sees the other's image.
+- **A finished one-off job is not updatable.** A container with restart
+  policy "no" that exited with code 0 is a migration or an init job;
+  "updating" it would run it again. It gets its image when its stack is
+  deployed.
+- **Workers wait for Redis themselves.** `depends_on` orders a `compose up`,
+  but a restarted Docker daemon starts all containers at once. Horizon then
+  exited on its first connection attempt and was restarted by Docker, which
+  the monitor reported as a container restart. `redis:wait` in front of it
+  removes the race instead of hiding the alert.
 

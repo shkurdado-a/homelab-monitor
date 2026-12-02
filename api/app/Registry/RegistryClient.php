@@ -57,15 +57,16 @@ class RegistryClient
     }
 
     /**
-     * Reads the OCI labels of the image behind a digest: the version the
-     * publisher gave it and where its source lives.
+     * Reads what the image behind a digest says about itself: its version
+     * (the OCI label, or the image's own NAME_VERSION variable when there is
+     * no label) and where its source lives.
      *
      * Three requests (index, platform manifest, config), and on Docker Hub
      * the first two count as a pull, so callers ask once per new digest.
      *
-     * @return array<string, string>
+     * @return array{version: string|null, source: string|null}
      */
-    public function labels(ImageReference $image, string $digest): array
+    public function describe(ImageReference $image, string $digest): array
     {
         $base = "https://{$image->apiHost()}/v2/{$image->repository}";
 
@@ -87,9 +88,14 @@ class RegistryClient
         if (! is_string($config)) {
             throw new RegistryException("{$image->repository} has a manifest without a config");
         }
-        $labels = $this->json($this->send('get', "{$base}/blobs/{$config}", $image), $image)['config']['Labels'] ?? [];
+        $config = $this->json($this->send('get', "{$base}/blobs/{$config}", $image), $image)['config'] ?? [];
+        $label = fn (string $name): ?string => is_string($config['Labels'][$name] ?? null) ? $config['Labels'][$name] : null;
 
-        return array_filter(is_array($labels) ? $labels : [], is_string(...));
+        return [
+            'version' => $label('org.opencontainers.image.version')
+                ?? EnvVersion::find($image->repository, (array) ($config['Env'] ?? [])),
+            'source' => $label('org.opencontainers.image.source'),
+        ];
     }
 
     /** @return array<string, mixed> */
