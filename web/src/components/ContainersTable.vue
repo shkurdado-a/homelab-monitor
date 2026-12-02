@@ -3,6 +3,7 @@ import { computed, reactive, ref } from 'vue'
 import type { Host } from '@/api/types'
 import {
   groupRows,
+  isCompletedJob,
   matchesFilter,
   matchesSearch,
   sortRows,
@@ -172,7 +173,8 @@ function noUpdate(row: Row): string {
               <span class="mono small num muted">{{ uptime(row) }}</span>
               <span class="update">
                 <!-- Also for a container that cannot be updated from here: the dialog says what is new and why not. -->
-                <button v-if="row.update_available === true" type="button" class="chip warn" :title="`What is new in ${row.name}`" @click="selected = row">
+                <span v-if="isCompletedJob(row)" class="chip quiet" title="Ran once and exited; it gets a new image when its stack is deployed">One-off job</span>
+                <button v-else-if="row.update_available === true" type="button" class="chip warn" :title="`What is new in ${row.name}`" @click="selected = row">
                   Update
                 </button>
                 <span v-else class="chip quiet">{{ noUpdate(row) }}</span>

@@ -96,6 +96,14 @@ export function groupRows(visible: Row[], all: Row[]): Group[] {
   )
 }
 
+/**
+ * A job that ran once and exited cleanly (a migration, an init container).
+ * It is not updated on its own: it gets its new image when its stack is deployed.
+ */
+export function isCompletedJob(row: Container): boolean {
+  return row.status === 'exited' && row.exit_code === 0
+}
+
 export function statusLabel(row: Row): string {
   if (row.stale) return 'Unknown · host offline'
   switch (row.status) {
@@ -104,7 +112,7 @@ export function statusLabel(row: Row): string {
     case 'restarting':
       return `Restarting · ${row.restarts}×`
     case 'exited':
-      return row.exit_code === null ? 'Exited' : row.exit_code === 0 ? 'Finished' : `Exited · code ${row.exit_code}`
+      return row.exit_code === null ? 'Exited' : row.exit_code === 0 ? 'Completed' : `Exited · code ${row.exit_code}`
     default:
       return row.status.charAt(0).toUpperCase() + row.status.slice(1)
   }

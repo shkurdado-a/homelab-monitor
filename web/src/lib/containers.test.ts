@@ -78,7 +78,7 @@ describe('statusLabel', () => {
 
     expect(label('homeassistant')).toBe('Running')
     expect(label('zigbee2mqtt')).toBe('Restarting · 5×')
-    expect(label('backup')).toBe('Finished')
+    expect(label('backup')).toBe('Completed')
     expect(label('uptime-kuma')).toBe('Exited · code 137')
     expect(label('ollama')).toBe('Unknown · host offline')
   })
