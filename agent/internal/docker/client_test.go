@@ -210,3 +210,21 @@ func TestContainersDaemonDown(t *testing.T) {
 		t.Fatal("an unreachable daemon must be an error, not an empty list")
 	}
 }
+
+func TestEnvVersion(t *testing.T) {
+	env := []string{"PATH=/usr/bin", "GOSU_VERSION=1.17", "RABBITMQ_VERSION=4.4.1", "PG_VERSION=18.1-1", "PG_MAJOR=18"}
+	cases := map[string]string{
+		"rabbitmq:4-management-alpine":          "4.4.1",
+		"docker.io/library/rabbitmq":            "4.4.1",
+		"registry.local:5000/mirror/rabbitmq:4": "4.4.1",
+		"rabbitmq@sha256:0123":                  "4.4.1",
+		"postgres:18-alpine":                    "18.1-1",
+		"ghcr.io/acme/app:stable":               "", // APP_VERSION is not set
+		"gosu-wrapper:1":                        "", // GOSU_WRAPPER_VERSION, not GOSU_VERSION
+	}
+	for reference, want := range cases {
+		if got := envVersion(reference, env); got != want {
+			t.Errorf("envVersion(%q) = %q, want %q", reference, got, want)
+		}
+	}
+}

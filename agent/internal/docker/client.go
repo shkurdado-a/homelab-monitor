@@ -51,7 +51,8 @@ type Container struct {
 	ImageDigest string // empty: built locally or pinned by digest
 	ImageID     string
 	// ImageVersion and ImageSource come from the image's OCI labels; empty
-	// when the publisher did not set them.
+	// when the publisher did not set them. Without a version label the
+	// image's own NAME_VERSION environment variable is used, see envVersion.
 	ImageVersion string
 	ImageSource  string
 	// Compose metadata, empty for containers started without compose.
@@ -59,7 +60,10 @@ type Container struct {
 	ConfigFiles []string
 	Labels      map[string]string
 	// Healthy is nil for a container without a health check.
-	Healthy    *bool
+	Healthy *bool
+	// OneOff: Docker will not start it again by itself (restart policy
+	// "no"), which is how jobs that run once and exit are declared.
+	OneOff     bool
 	Status     string
 	Restarts   int
 	StartedAt  *time.Time
@@ -96,6 +100,7 @@ type imageInfo struct {
 	repoDigests []string
 	version     string
 	source      string
+	env         []string
 }
 
 // New returns a client for the daemon listening on the given unix socket.
@@ -223,7 +228,8 @@ func (c *Client) Inspect(ctx context.Context, id string) (*Container, error) {
 
 	image := c.image(ctx, inspect.Image)
 	ct.ImageDigest = pickDigest(image.repoDigests, inspect.Config.Image)
-	ct.ImageVersion = image.version
+	ct.ImageVersion = cmp.Or(image.version, envVersion(inspect.Config.Image, image.env))
+	ct.OneOff = inspect.HostConfig.RestartPolicy.Name == "" || inspect.HostConfig.RestartPolicy.Name == "no"
 	ct.ImageSource = image.source
 	return ct, nil
 }
@@ -277,6 +283,7 @@ func (c *Client) image(ctx context.Context, imageID string) imageInfo {
 		repoDigests: image.RepoDigests,
 		version:     image.Config.Labels[labelVersion],
 		source:      image.Config.Labels[labelSource],
+		env:         image.Config.Env,
 	}
 
 	c.mu.Lock()
@@ -396,13 +403,47 @@ type apiInspect struct {
 		Image  string            `json:"Image"` // reference the container was created from
 		Labels map[string]string `json:"Labels"`
 	} `json:"Config"`
+	HostConfig struct {
+		RestartPolicy struct {
+			Name string `json:"Name"`
+		} `json:"RestartPolicy"`
+	} `json:"HostConfig"`
 }
 
 type apiImage struct {
 	RepoDigests []string `json:"RepoDigests"`
 	Config      struct {
 		Labels map[string]string `json:"Labels"`
+		Env    []string          `json:"Env"`
 	} `json:"Config"`
+}
+
+// versionAliases lists images whose version variable is not named after
+// the image.
+var versionAliases = map[string]string{"postgres": "PG_VERSION"}
+
+// envVersion finds the version of an image that carries no version label.
+// Official images (rabbitmq, redis, nginx, postgres) record it in a variable
+// named after the image, such as RABBITMQ_VERSION. Only that one variable is
+// read: an image also sets versions of its tools (GOSU_VERSION), and a wrong
+// version is worse than none. The API applies the same rule to the image on
+// offer, see App\Registry\EnvVersion.
+func envVersion(reference string, env []string) string {
+	name, _, _ := strings.Cut(reference, "@")
+	if slash := strings.LastIndex(name, "/"); slash >= 0 {
+		name = name[slash+1:]
+	}
+	name, _, _ = strings.Cut(name, ":")
+	key, ok := versionAliases[name]
+	if !ok {
+		key = strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(name)) + "_VERSION"
+	}
+	for _, entry := range env {
+		if value, found := strings.CutPrefix(entry, key+"="); found {
+			return value
+		}
+	}
+	return ""
 }
 
 type apiStats struct {

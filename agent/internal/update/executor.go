@@ -97,6 +97,11 @@ func (e *Executor) Updatable(ct *docker.Container) error {
 	if _, _, err := backupPaths(ct); err != nil {
 		return err
 	}
+	// A migration or an init job: "updating" it would run it again. It gets
+	// its new image the next time its stack is deployed.
+	if ct.OneOff && ct.Status == "exited" && ct.ExitCode != nil && *ct.ExitCode == 0 {
+		return errors.New("the container is a one-off job that has finished")
+	}
 	return nil
 }
 

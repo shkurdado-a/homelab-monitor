@@ -369,3 +369,20 @@ func TestUpdateNamesEachStepBeforeItStarts(t *testing.T) {
 		t.Fatalf("the last progress has no log of earlier steps:\n%s", last.Output)
 	}
 }
+
+func TestFinishedOneOffJobIsNotUpdatable(t *testing.T) {
+	h := newHarness(t)
+	ct := h.container(nil)
+	zero := 0
+	ct.OneOff, ct.Status, ct.ExitCode = true, "exited", &zero
+	if err := h.exec.Updatable(ct); err == nil || !strings.Contains(err.Error(), "one-off job") {
+		t.Fatalf("a finished job must not be updatable, got %v", err)
+	}
+
+	// A service without a restart policy that is running, or one that
+	// crashed, is still something to update.
+	ct.Status, ct.ExitCode = "running", nil
+	if err := h.exec.Updatable(ct); err != nil {
+		t.Fatal(err)
+	}
+}
